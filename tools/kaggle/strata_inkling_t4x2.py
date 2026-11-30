@@ -31,7 +31,7 @@ TUNNEL = env("TUNNEL", True)                   # Cloudflare quick tunnel (a rand
 KEEP_ALIVE_HOURS = env("KEEP_ALIVE_HOURS", 11.5)
 PORT = 8080
 WORK = Path(env("WORK", "/tmp/strata"))
-FORK = ("https://github.com/RX5950XT/Strata", env("FORK_REV", "14fa0b51f"))
+FORK = ("https://github.com/RX5950XT/Strata", env("FORK_REV", "51ed366d4d06e87496a56726971a763dd72a098a"))
 UPSTREAM = ("https://github.com/Niko1221/Strata", "8db8753d55850a1e36cf61db19faf8f08fa90f30")   # 0.2.23
 HF_REPO, HF_REV = "RX5950XT/Inkling-2-Mini-Uncensored-Strata", "03f8c823971cf7fe5e22c32ba047bc72bce962ed"
 
