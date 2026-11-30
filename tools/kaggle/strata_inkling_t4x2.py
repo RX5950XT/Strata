@@ -9,10 +9,11 @@
 # address and the API key, and keeps the server up for KEEP_ALIVE_HOURS.
 #
 # Which engine (measured on Kaggle 2x T4, 2026-11-30, docs/KAGGLE_T4.md):
-#   SQ-10 -> this fork's engine, model on GPU 0, global attention K/V on GPU 1 (--kv-gpu 1), DSpark drafter.
-#   SQ-15 / SQ-20 -> upstream Strata's engine, layers split over the two cards (--gpus 2 --layer-split auto),
-#            so the whole model sits in VRAM; the fork's layout would leave experts in system RAM.
-import json, os, secrets, shutil, subprocess, sys, time, urllib.request
+#   SQ-10 / SQ-15 -> this fork's engine, model on GPU 0, global attention K/V on GPU 1 (--kv-gpu 1), DSpark drafter
+#            (SQ-15 leaves 339 experts in system RAM and still decodes 1.4-1.7x faster than the layer split).
+#   SQ-20 -> upstream Strata's engine, layers split over the two cards (--gpus 2 --layer-split auto), so the whole
+#            model sits in VRAM; the fork's layout would leave 1,123 experts in system RAM.
+import json, os, re, secrets, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 
@@ -37,7 +38,7 @@ HF_REPO, HF_REV = "RX5950XT/Inkling-2-Mini-Uncensored-Strata", "03f8c823971cf7fe
 
 PLANS = {   # model -> (engine source, engine args, server drafting)
     "SQ-10": ("fork", ["--kv", "fp8", "--kv-gpu", "1", "--chunk", "2048"], "dspark"),
-    "SQ-15": ("upstream", ["--kv", "fp8", "--gpus", "2", "--layer-split", "auto"], "off"),
+    "SQ-15": ("fork", ["--kv", "fp8", "--kv-gpu", "1", "--chunk", "2048"], "dspark"),
     "SQ-20": ("upstream", ["--kv", "fp8", "--gpus", "2", "--layer-split", "auto"], "off"),
 }
 
@@ -61,7 +62,7 @@ def checkout(name, url, rev):
 
 
 def engine(name, src):
-    """strata-inkling for sm_75: a prebuilt one from an attached Kaggle input (bin-<name>/strata-inkling), else built here (~10 min)."""
+    """strata-inkling for sm_75: a prebuilt one from an attached Kaggle input (bin-<name>/strata-inkling), else built here (85 s on Kaggle)."""
     for p in sorted(Path("/kaggle/input").glob(f"*/bin-{'up' if name == 'upstream' else name}/strata-inkling")):
         dst = WORK / f"bin-{name}" / "strata-inkling"
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -117,13 +118,20 @@ def tunnel():
     if not cf.is_file():
         urllib.request.urlretrieve("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64", cf)
         cf.chmod(0o755)
-    log = open(WORK / "cloudflared.log", "w")
-    subprocess.Popen([str(cf), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORT}"], stdout=log, stderr=subprocess.STDOUT)
-    for _ in range(60):
-        time.sleep(2)
-        for line in (WORK / "cloudflared.log").read_text(errors="replace").splitlines():
-            if "trycloudflare.com" in line and "https://" in line:
-                return line[line.index("https://"):].split()[0]
+    for attempt in range(3):                                     # a quick tunnel sometimes gets no address on the first try
+        path = WORK / f"cloudflared-{attempt}.log"
+        proc = subprocess.Popen([str(cf), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORT}"],
+                                stdout=open(path, "w"), stderr=subprocess.STDOUT)
+        for _ in range(90):
+            time.sleep(2)
+            found = [u for u in re.findall(r"https://[a-z0-9-]+\.trycloudflare\.com", path.read_text(errors="replace"))
+                     if not u.startswith("https://api.")]
+            if found:
+                return found[-1]
+            if proc.poll() is not None:
+                break
+        proc.kill()
+        print(f"cloudflared gave no address (try {attempt + 1}):", path.read_text(errors="replace")[-800:], flush=True)
     return None
 
 
