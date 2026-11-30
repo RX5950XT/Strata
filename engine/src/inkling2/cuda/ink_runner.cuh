@@ -788,6 +788,7 @@ struct InkCudaRunner {
             ra->init(m.primary_gpu, kv_gpu, max_slots, max_ctx, max_batch, tree_cap, kv_dtype == InkKvDtype::FP8, swa_visit, rel_host);
             std::fprintf(stderr, "[InkCUDA] global attention on CUDA device %d: %.2f GB (KV %d x %d tokens)\n",
                          kv_gpu, ra->gpu1_bytes / 1e9, max_slots, max_ctx);
+            if (rmoe) ra->eager_only.store(true);   // no graphs built on the second card (ink_remote_moe.cuh)
         }
     }
 
