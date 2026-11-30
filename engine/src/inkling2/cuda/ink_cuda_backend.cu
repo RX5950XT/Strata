@@ -161,7 +161,7 @@ public:
             std::fprintf(stderr, "[vram] %-14s free %6.0f MiB of %6.0f\n", what, f / 1048576.0, t / 1048576.0);
         };
         vlog("start");
-        if (!model_.load(mf.path, gpu_id_, build_screen, err, min_reserve_bytes, ctx_growth_bytes)) return false;
+        if (!model_.load(mf.path, gpu_id_, build_screen, err, min_reserve_bytes, ctx_growth_bytes, opts.vram_experts_gb)) return false;
         vlog("model");
 
         auto cuda_kvd = (kv_dtype_ == KvDtype::FP8_E4M3) ? strata::ink::InkKvDtype::FP8

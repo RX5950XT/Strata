@@ -106,7 +106,7 @@ struct InkCudaModel {
     }
 
     bool load(const std::string& strata_path, int gpu_id, bool build_screen, std::string& err, size_t extra_reserve_bytes = 0,
-              size_t ctx_growth_bytes = 0) {
+              size_t ctx_growth_bytes = 0, double vram_experts_gb = -1.0) {
         path = strata_path;
         primary_gpu = gpu_id;
         INK_CK(cudaSetDevice(primary_gpu));
@@ -194,7 +194,10 @@ struct InkCudaModel {
         // fork: buffers that grow with --max-context come on top of the base headroom, not instead of it
         const size_t reserve = std::max(base_reserve, extra_reserve_bytes) + ctx_growth_bytes;
         for (int il = 0; il < 24; ++il) layer_has_host[il] = false;
-        if (vfree > sec4_bytes + reserve) {
+        // fork: --vram-experts-gb caps the experts kept on this GPU (<0 = auto). On Windows the auto budget can overcommit
+        // the card (other programs' VRAM is not in cudaMemGetInfo), and WDDM then pages it to system RAM (decode ~9x slower).
+        const size_t exp_cap = vram_experts_gb >= 0.0 ? (size_t)(vram_experts_gb * 1073741824.0) : SIZE_MAX;
+        if (vfree > sec4_bytes + reserve && sec4_bytes <= exp_cap) {
             // 100% VRAM resident! Single sequential streaming DMA!
             INK_CK(cudaMalloc(&d_sec4, sec4_bytes));
             const size_t CH = 64ull << 20;
@@ -225,7 +228,7 @@ struct InkCudaModel {
             // Reserve full headroom (1.66 GiB for runner+DSpark+cuBLAS+Graph + 256 MiB for ping-pong DMA + promo ring)!
             const size_t hyb_post_res = std::max(reserve, (size_t)(1664ull << 20));
             const size_t hyb_reserve = hyb_post_res + (256ull << 20);
-            const size_t vram_budget = (vfree > hyb_reserve) ? (vfree - hyb_reserve) : 0;
+            const size_t vram_budget = std::min(exp_cap, (vfree > hyb_reserve) ? (vfree - hyb_reserve) : (size_t)0);
             size_t vram_used = 0, host_used = 0, max_exp_bytes = 0;
             std::vector<uint8_t> in_vram(n_total, 0);
             for (uint16_t di : order) {
