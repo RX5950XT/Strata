@@ -1,0 +1,190 @@
+# Strata on Kaggle "GPU T4 x2": Inkling-2-Mini Uncensored with an OpenAI-compatible API.
+#
+# Use: a Kaggle notebook or script with Accelerator = "GPU T4 x2" and Internet on. Paste this file into one cell
+# (or push it with `kaggle kernels push --accelerator NvidiaTeslaT4`). Settings are the constants below, or
+# environment variables of the same name.
+#
+# What it does: builds the engine for the T4 (sm_75), downloads the model from Hugging Face, starts Strata's server
+# on 127.0.0.1:8080, sends one test question, then (TUNNEL=1) opens a Cloudflare quick tunnel and prints its
+# address and the API key, and keeps the server up for KEEP_ALIVE_HOURS.
+#
+# Which engine (measured on Kaggle 2x T4, 2026-11-30, docs/KAGGLE_T4.md):
+#   SQ-10 -> this fork's engine, model on GPU 0, global attention K/V on GPU 1 (--kv-gpu 1), DSpark drafter.
+#   SQ-15 / SQ-20 -> upstream Strata's engine, layers split over the two cards (--gpus 2 --layer-split auto),
+#            so the whole model sits in VRAM; the fork's layout would leave experts in system RAM.
+import json, os, secrets, shutil, subprocess, sys, time, urllib.request
+from pathlib import Path
+
+
+def env(name, default):
+    v = os.environ.get(name, "")
+    if v == "":
+        return default
+    if isinstance(default, bool):
+        return v.lower() in ("1", "true", "yes", "on")
+    return type(default)(v)
+
+
+MODEL = env("MODEL", "SQ-10")                  # SQ-10 (10.5 GB) | SQ-15 (14.3 GB) | SQ-20 (19.3 GB)
+CONTEXT = env("CONTEXT", 131072)               # tokens of context
+TUNNEL = env("TUNNEL", True)                   # Cloudflare quick tunnel (a random https://*.trycloudflare.com address)
+KEEP_ALIVE_HOURS = env("KEEP_ALIVE_HOURS", 11.5)
+PORT = 8080
+WORK = Path(env("WORK", "/tmp/strata"))
+FORK = ("https://github.com/RX5950XT/Strata", env("FORK_REV", "14fa0b51f"))
+UPSTREAM = ("https://github.com/Niko1221/Strata", "8db8753d55850a1e36cf61db19faf8f08fa90f30")   # 0.2.23
+HF_REPO, HF_REV = "RX5950XT/Inkling-2-Mini-Uncensored-Strata", "03f8c823971cf7fe5e22c32ba047bc72bce962ed"
+
+PLANS = {   # model -> (engine source, engine args, server drafting)
+    "SQ-10": ("fork", ["--kv", "fp8", "--kv-gpu", "1", "--chunk", "2048"], "dspark"),
+    "SQ-15": ("upstream", ["--kv", "fp8", "--gpus", "2", "--layer-split", "auto"], "off"),
+    "SQ-20": ("upstream", ["--kv", "fp8", "--gpus", "2", "--layer-split", "auto"], "off"),
+}
+
+
+def sh(cmd, check=True, **kw):
+    print("$", cmd if isinstance(cmd, str) else " ".join(cmd), flush=True)
+    r = subprocess.run(cmd, shell=isinstance(cmd, str), text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kw)
+    if r.stdout.strip():
+        print(r.stdout[-3000:], flush=True)
+    if check and r.returncode:
+        raise SystemExit(f"failed ({r.returncode}): {cmd}")
+    return r.stdout
+
+
+def checkout(name, url, rev):
+    src = WORK / f"src-{name}"
+    if not (src / ".git").is_dir():
+        sh(f"git init -q {src} && cd {src} && git remote add o {url}")
+    sh(f"cd {src} && git fetch -q --depth 1 o {rev} && git checkout -q -f FETCH_HEAD")
+    return src
+
+
+def engine(name, src):
+    """strata-inkling for sm_75: a prebuilt one from an attached Kaggle input (bin-<name>/strata-inkling), else built here (~10 min)."""
+    for p in sorted(Path("/kaggle/input").glob(f"*/bin-{'up' if name == 'upstream' else name}/strata-inkling")):
+        dst = WORK / f"bin-{name}" / "strata-inkling"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, dst); dst.chmod(0o755)
+        print("prebuilt engine:", p, flush=True)
+        return dst
+    b = WORK / f"build-{name}"
+    exe = b / "strata-inkling"
+    if not exe.is_file():
+        sh(f"cmake -S {src}/engine/src/inkling2 -B {b} -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTRATA_ENABLE_CUDA=ON "
+           f"-DSTRATA_INK_CUDA_ARCHS=75 -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc > {WORK}/cmake-{name}.log 2>&1")
+        t = time.time()
+        sh(f"cmake --build {b} --target strata-inkling -j {os.cpu_count() or 4} > {WORK}/build-{name}.log 2>&1 "
+           f"|| (grep -E ' error|FAILED' {WORK}/build-{name}.log | head -20; exit 1)")
+        print(f"engine built in {time.time() - t:.0f} s", flush=True)
+    return exe
+
+
+def download(model_file):
+    from huggingface_hub import hf_hub_download
+    out = WORK / "models"
+    for f in (model_file, "chat_template.jinja"):
+        t = time.time()
+        hf_hub_download(HF_REPO, f, revision=HF_REV, local_dir=out)
+        print(f"{f}: {time.time() - t:.0f} s", flush=True)
+    return out / model_file
+
+
+def api(path, body=None, key="", timeout=600):
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def wait_ready(proc, key, log, minutes=30):
+    for _ in range(minutes * 12):
+        if proc.poll() is not None:
+            print(Path(log).read_text(errors="replace")[-4000:])
+            raise SystemExit(f"server exited with {proc.returncode}")
+        try:
+            states = [m.get("status", {}).get("value") for m in api("/v1/models", key=key, timeout=5).get("data", [])]
+            if "loaded" in states:
+                return
+        except Exception:
+            pass
+        time.sleep(5)
+    raise SystemExit("the model did not load in time")
+
+
+def tunnel():
+    cf = WORK / "cloudflared"
+    if not cf.is_file():
+        urllib.request.urlretrieve("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64", cf)
+        cf.chmod(0o755)
+    log = open(WORK / "cloudflared.log", "w")
+    subprocess.Popen([str(cf), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORT}"], stdout=log, stderr=subprocess.STDOUT)
+    for _ in range(60):
+        time.sleep(2)
+        for line in (WORK / "cloudflared.log").read_text(errors="replace").splitlines():
+            if "trycloudflare.com" in line and "https://" in line:
+                return line[line.index("https://"):].split()[0]
+    return None
+
+
+def api_key():
+    try:
+        from kaggle_secrets import UserSecretsClient          # Add-ons -> Secrets -> STRATA_API_KEY keeps the key across runs
+        return UserSecretsClient().get_secret("STRATA_API_KEY")
+    except Exception:
+        return os.environ.get("STRATA_API_KEY") or "sk-" + secrets.token_urlsafe(24)
+
+
+def main():
+    if MODEL not in PLANS:
+        raise SystemExit(f"MODEL must be one of {list(PLANS)}")
+    WORK.mkdir(parents=True, exist_ok=True)
+    sh("nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader")
+    kind, eargs, drafting = PLANS[MODEL]
+    repo = checkout("fork", *FORK)                                   # the server always comes from this fork
+    src = repo if kind == "fork" else checkout("upstream", *UPSTREAM)
+    exe = engine(kind, src)
+    model = download(f"Inkling-2-Mini-Uncensored-{MODEL}.strata")
+    tok = WORK / "tokenizer" / MODEL
+    if not (tok / "vocab.json").is_file():
+        sh([str(exe), "--export-tokenizer", str(model), str(tok)])
+        shutil.copy2(model.parent / "chat_template.jinja", tok / "chat_template.jinja")
+    name = f"inkling-2-mini-uncensored-{MODEL.lower()}"
+    log = WORK / f"{name}.log"
+    cfg = {"exe": str(exe), "args": ["--native", str(model), "--max-context", str(CONTEXT), *eargs],
+           "cwd": str(repo / "terminal"), "tokenizer": str(tok), "model_name": name, "arch": "inkling2_loop",
+           "log": str(log), "port": PORT, "drafting": drafting, "parallel": 1}
+    cfg_path = WORK / f"strata-{name}.json"
+    cfg_path.write_text(json.dumps(cfg, indent=2))
+    key = api_key()
+    srv_log = open(WORK / "server.log", "w")
+    proc = subprocess.Popen([sys.executable, str(repo / "terminal/serve/server.py"), "--engine", "strata", "--config", str(cfg_path),
+                             "--port", str(PORT), "--host", "127.0.0.1"], cwd=repo / "terminal",
+                            env=dict(os.environ, STRATA_API_KEY=key, CUDA_VISIBLE_DEVICES="0,1"),
+                            stdout=srv_log, stderr=subprocess.STDOUT)
+    t = time.time()
+    wait_ready(proc, key, WORK / "server.log")
+    print(f"model loaded in {time.time() - t:.0f} s", flush=True)
+    t = time.time()
+    r = api("/v1/chat/completions", {"model": name, "max_tokens": 1500, "temperature": 0,
+                                     "messages": [{"role": "user", "content": "用三句話介紹台灣的夜市。"}]}, key=key)
+    dt, n = time.time() - t, r.get("usage", {}).get("completion_tokens", 0)
+    print("test answer:", r["choices"][0]["message"].get("content", "")[:800])
+    print(f"{n} tokens in {dt:.1f} s ({n / max(dt, 1e-9):.1f} tok/s, thinking included)", flush=True)
+    url = tunnel() if TUNNEL else None
+    print("\n==== Strata is serving ====")
+    print("base_url:", (url or f"http://127.0.0.1:{PORT}") + "/v1")
+    print("model:   ", name)
+    print("api_key: ", key)
+    print("===========================\n", flush=True)
+    if KEEP_ALIVE_HOURS <= 0:
+        return proc, url, key, name
+    end = time.time() + KEEP_ALIVE_HOURS * 3600
+    while time.time() < end and proc.poll() is None:
+        time.sleep(300)
+        print(time.strftime("%H:%M"), "server up", flush=True)
+    proc.terminate()
+
+
+if __name__ == "__main__":
+    main()

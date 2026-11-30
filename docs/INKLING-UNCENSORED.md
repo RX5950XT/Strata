@@ -98,6 +98,13 @@ bench（合成 prompt 全部真的讀進去，DSpark 開，fp8 KV）：
 - 所以這次合併 Inkling 引擎還是整個留 fork 版。上游 0.2.22 的雙卡修正 #7093 是 `--layer-split` 的問題，fork 的 `--kv-gpu` 不走那條路，不用移植。
   上游的 server 修正（思考量 #7035／#7133、工具名稱 #7051、取樣 #7092、大圖 #7043）在 `terminal/serve/`，跟著合併進來。
 
+### 跟上游 0.2.23 比（2026-11-30）
+
+上游 0.2.23（Inkling 引擎 0.1.71）換成 DFlash 2 草稿模型（模型旁邊另放 `dflash2.safetensors`，551 MB），並支援 T4（sm_75）。
+在 Kaggle 兩張 T4 上兩邊交錯各兩輪：SQ-10 fork 生成 8K 以上快 2.5 倍以上、雙卡 32K 讀 prompt 快 1.2 倍；只有 SQ-20（一張卡放不下）上游切層比較快。
+表格在 [KAGGLE_T4.md](KAGGLE_T4.md)。所以這次合併 Inkling 引擎還是整個留 fork 版。
+上游 server 改成「旁邊沒有 `dflash2.safetensors` 就關草稿」；fork 改成：沒有這個檔、引擎又是 fork 版（`--info` 沒有 `spec_opts=1`）時，用模型自帶的 DSpark。
+
 SQ-15、SQ-20 在 5060 Ti 單卡（去拒答版、`--max-context 65536`，交錯各兩輪）：專家放不完（SQ-15 287–418 個、SQ-20 1,089–1,176 個在主記憶體）。讀 prompt fork 在 4K–32K 比較快（SQ-15 32K 1,502–1,507 對 665–820）；開 DSpark 時 SQ-20 fork 每個長度都比較快（32K 解碼 20.7–20.9 對 6.0–6.3）。專家在主記憶體時偶爾整次跑慢 2–4 倍（讀 prompt 和解碼一起慢），兩個引擎都會；GPU 全程 P0／Gen4，用 `INK_SPEC_PROF` 和各種前後順序重現 9 次都沒重現，判斷是電腦上別的程式搶 CPU／記憶體，不是 DSpark 的問題（第一次量時以為 fork 的 DSpark 不穩，是錯的）。完整表格在 HF 模型卡。
 
 ## 已知問題

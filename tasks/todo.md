@@ -1,3 +1,14 @@
+# 上游 0.2.23 合併＋Kaggle T4×2（2026-11-30，分支 merge/upstream-0.2.23，未併進 main）
+
+- [x] Inkling 引擎整個留 fork 版（Kaggle T4×2 實測 SQ-10 fork 生成 8K 以上快 2.5 倍以上），其他照上游。數字在 docs/KAGGLE_T4.md。
+- [x] 上游 server 沒有 `dflash2.safetensors` 就 `--draft off`；fork 改 `inkling_kind.drafter_args`：引擎 `--info` 沒 `spec_opts=1`（fork 引擎）時用自帶 DSpark。
+- [x] conftest：setup 測試只改 `home()` 時設定檔跟著 home（之前會寫進真的 `configs/`）。
+- [x] fork 引擎編得出 sm_75（`ink_pf_flash.cuh` 的 mma 在 <sm_80 改 trap，主機端本來就不會叫）。
+- [x] Terminal 測試 4225 過、3 失敗：1 個是 fork 草稿規則（測試已改），2 個純上游也失敗（install arm、UPDATE.bat stub）。setup 工具 amd／download_length 純上游也失敗。主引擎 build-dual 編過（0.1.70）。
+- [ ] Kaggle 驗證 kernel `rx5950xt/strata-inkling-t4-verify` 排隊中（T4 沒空位）：SQ-10／SQ-20 經 server＋通道實答、長文找暗號、SQ-15 對照 → 決定 SQ-15 用哪個引擎。
+- [ ] 本機 A/B（scratchpad `ab_local.py`）等 GPU 空；本機實答；併進 main、push；engine-local 換主引擎 0.1.70。
+- [ ] 清理：`../Strata-up` worktree、`models/inkling2-strata/dflash2.safetensors`（上游 A/B 用）、`build-inkling-sm75`。
+
 # 上游 0.2.22 合併（2026-11-27，已併進 main 並 push，分支已刪）
 
 - [x] Inkling 引擎整個留 fork 版：本機兩邊輪流各兩輪，fork 讀 prompt 快 1.3–3.5 倍、雙卡生成快 2–3 倍（上游雙卡是 `--layer-split`，每步等 3060 Ti）。數字在 docs/INKLING-UNCENSORED.md。CMake 拿掉上游 Inkling 專屬測試，`engine/src/inkling2/`、`include/strata/inkling2/` 跟 main 完全相同；Inkling 輸出雜湊合併前後相同。

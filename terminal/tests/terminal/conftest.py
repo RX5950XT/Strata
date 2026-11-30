@@ -17,6 +17,19 @@ if os.name == "nt" and not any(os.environ.get(k) for k in ("STRATA_GLYPHS", "WT_
 
 
 @pytest.fixture(autouse=True)
+def _setup_configs_follow_home():
+    """fork: setup writes run configs to the checkout's configs/ (configs_dir), upstream to home(). A test that points home() at a temporary
+    folder would otherwise write into this checkout's real configs/; here they follow home() unless the test sets setup.CONFIGS itself."""
+    import sys
+    setup = sys.modules.get("setup")
+    if setup is None or not hasattr(setup, "configs_dir"):
+        yield
+        return
+    with mock.patch.object(setup, "configs_dir", lambda: setup.CONFIGS or setup.home()):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _no_card_unless_a_test_names_one(request):
     from strata_control import drafting
     if request.module.__name__.rsplit(".", 1)[-1].startswith("test_drafting"):
