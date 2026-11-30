@@ -62,7 +62,14 @@ inline T* halloc_pinned(size_t count) {
     return p;
 }
 
+// fork debug: INK_FAKE_SM=75 makes this card take the code paths of that compute capability (Tesla T4 checks on a newer card)
+inline int ink_fake_sm() {
+    static const int v = std::getenv("INK_FAKE_SM") ? std::atoi(std::getenv("INK_FAKE_SM")) : 0;
+    return v;
+}
+
 inline int current_sm_arch(int dev = 0) {
+    if (ink_fake_sm() > 0) return ink_fake_sm();
     static int cached_dev = -1;
     static int cached_sm = 0;
     if (cached_dev == dev && cached_sm > 0) return cached_sm;

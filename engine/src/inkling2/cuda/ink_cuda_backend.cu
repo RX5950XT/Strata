@@ -143,7 +143,7 @@ public:
         const size_t dspark_ctx = (opts.enable_dspark && mf.m.dspark.present)
             ? ctx * (size_t)strata::ink::kInkKVDim * 2 * 2 + (32ull << 20) : 0;
         // fork: with the fused prefill kernel (sm_80+) the cuBLAS prefill buffers are not allocated
-        const size_t pf_pack = strata::ink::ink_pf_flash_needs_old_bufs(prop.major * 10 + prop.minor)
+        const size_t pf_pack = strata::ink::ink_pf_flash_needs_old_bufs(strata::ink::ink_fake_sm() > 0 ? strata::ink::ink_fake_sm() : prop.major * 10 + prop.minor)
             ? strata::ink::InkCudaRunner::pf_attn_bytes(std::max(eff_chunk, (int)strata::ink::kInkMaxTree)) : 0;
         const size_t min_reserve_bytes = min_kv_bytes + ws_pad;
         // Only for 1..4 slots; with more slots the runner still shrinks max_ctx to what fits, as upstream does.

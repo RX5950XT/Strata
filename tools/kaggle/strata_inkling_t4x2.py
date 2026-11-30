@@ -13,7 +13,7 @@
 #            (SQ-15 leaves 339 experts in system RAM and still decodes 1.4-1.7x faster than the layer split).
 #   SQ-20 -> upstream Strata's engine, layers split over the two cards (--gpus 2 --layer-split auto), so the whole
 #            model sits in VRAM; the fork's layout would leave 1,123 experts in system RAM.
-import json, os, re, secrets, shutil, subprocess, sys, time, urllib.request
+import json, os, re, secrets, shutil, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 
@@ -113,12 +113,29 @@ def wait_ready(proc, key, log, minutes=30):
     raise SystemExit("the model did not load in time")
 
 
+def reachable(url, log, proc, seconds=150):
+    """cloudflared prints the address before the tunnel is registered and before its DNS name resolves; wait until a request
+    through it gets any HTTP answer (401 without the key counts)."""
+    end = time.time() + seconds
+    while time.time() < end and proc.poll() is None:
+        if "Registered tunnel connection" in log.read_text(errors="replace"):
+            try:
+                urllib.request.urlopen(urllib.request.Request(url + "/v1/models", headers={"User-Agent": "strata-check"}), timeout=10)
+                return True
+            except urllib.error.HTTPError:
+                return True
+            except Exception:
+                pass
+        time.sleep(10)
+    return False
+
+
 def tunnel():
     cf = WORK / "cloudflared"
     if not cf.is_file():
         urllib.request.urlretrieve("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64", cf)
         cf.chmod(0o755)
-    for attempt in range(3):                                     # a quick tunnel sometimes gets no address on the first try
+    for attempt in range(3):                                     # a quick tunnel sometimes fails to come up on the first try
         path = WORK / f"cloudflared-{attempt}.log"
         proc = subprocess.Popen([str(cf), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORT}"],
                                 stdout=open(path, "w"), stderr=subprocess.STDOUT)
@@ -126,12 +143,12 @@ def tunnel():
             time.sleep(2)
             found = [u for u in re.findall(r"https://[a-z0-9-]+\.trycloudflare\.com", path.read_text(errors="replace"))
                      if not u.startswith("https://api.")]
-            if found:
+            if found and reachable(found[-1], path, proc):
                 return found[-1]
-            if proc.poll() is not None:
+            if found or proc.poll() is not None:
                 break
         proc.kill()
-        print(f"cloudflared gave no address (try {attempt + 1}):", path.read_text(errors="replace")[-800:], flush=True)
+        print(f"the quick tunnel did not come up (try {attempt + 1}):", path.read_text(errors="replace")[-800:], flush=True)
     return None
 
 

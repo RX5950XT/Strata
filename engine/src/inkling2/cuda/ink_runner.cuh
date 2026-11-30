@@ -113,7 +113,7 @@ struct InkCudaModel {
         {
             cudaDeviceProp prop{};
             INK_CK(cudaGetDeviceProperties(&prop, primary_gpu));
-            sm_cc = prop.major * 10 + prop.minor;
+            sm_cc = ink_fake_sm() > 0 ? ink_fake_sm() : prop.major * 10 + prop.minor;
         }
         if (!rd.open(strata_path, err)) return false;
         parse_ink_manifest(rd.manifest_json(), man, true);
@@ -932,7 +932,9 @@ struct InkCudaRunner {
         const int K = (int)ti0.cols();
         const bool is_fp16 = m.trunk_attn_fp16 && (names[0].find(".attn.") != std::string::npos);
         // BF16/FP16: sm_70/75 direct FP16 TC at M>=4; sm_80+ exact GEMV up to M<=16 during spec verify & cuBLAS TC at M>=8!
-        const int bf16_gemv_max = is_fp16 ? 3 : ((exact_fp32_x || m.sm_cc < 80) ? 16 : 7);
+        // fork: sm_70/75 FP16 weights also take the GEMV up to M=16 (FP32 x): cuBLAS on FP16-rounded x for the 4..16-token
+        // verify batches made SQ-15 (BF16 attention) drafts repeat themselves on a Tesla T4 (checked with INK_FAKE_SM=75)
+        const int bf16_gemv_max = is_fp16 ? 16 : ((exact_fp32_x || m.sm_cc < 80) ? 16 : 7);
         bool can_fuse = (count <= 5) && ((ti0.fmt == FMT_BF16 && M <= bf16_gemv_max) || (ti0.fmt == FMT_Q8ROW && M <= 16));
         InkMultiProj mp{};
         mp.count = count;
@@ -951,7 +953,9 @@ struct InkCudaRunner {
             if (ti0.fmt == FMT_BF16) {
                 if (is_fp16) {
                     if (M == 1)      k_ink_gemv_multi_bf16<1, true><<<grid, 128, 0, st>>>(mp, X, M, K);
-                    else             k_ink_gemv_multi_bf16<4, true><<<grid, 128, 0, st>>>(mp, X, M, K);
+                    else if (M <= 4) k_ink_gemv_multi_bf16<4, true><<<grid, 128, 0, st>>>(mp, X, M, K);
+                    else if (M <= 8) k_ink_gemv_multi_bf16<8, true><<<grid, 128, 0, st>>>(mp, X, M, K);
+                    else             k_ink_gemv_multi_bf16<16, true><<<grid, 128, 0, st>>>(mp, X, M, K);
                 } else {
                     if (M == 1)      k_ink_gemv_multi_bf16<1, false><<<grid, 128, 0, st>>>(mp, X, M, K);
                     else if (M <= 4) k_ink_gemv_multi_bf16<4, false><<<grid, 128, 0, st>>>(mp, X, M, K);
@@ -988,14 +992,16 @@ struct InkCudaRunner {
 
         if (ti.fmt == FMT_BF16) {
             const bool is_fp16 = m.trunk_attn_fp16 && (tname.find(".attn.") != std::string::npos);
-            const int bf16_gemv_max = is_fp16 ? 3 : ((exact_fp32_x || m.sm_cc < 80) ? 16 : 7);
+            const int bf16_gemv_max = is_fp16 ? 16 : ((exact_fp32_x || m.sm_cc < 80) ? 16 : 7);   // fork: see linear_multi
             if (M <= bf16_gemv_max) {
                 InkMultiProj mp{};
                 mp.W[0] = W; mp.Y[0] = Y; mp.N[0] = N; mp.cumN[0] = 0; mp.cumN[1] = N; mp.count = 1;
                 const int grid = (N + 7) / 8;
                 if (is_fp16) {
                     if (M == 1)      k_ink_gemv_multi_bf16<1, true><<<grid, 128, 0, st>>>(mp, X, M, K);
-                    else             k_ink_gemv_multi_bf16<4, true><<<grid, 128, 0, st>>>(mp, X, M, K);
+                    else if (M <= 4) k_ink_gemv_multi_bf16<4, true><<<grid, 128, 0, st>>>(mp, X, M, K);
+                    else if (M <= 8) k_ink_gemv_multi_bf16<8, true><<<grid, 128, 0, st>>>(mp, X, M, K);
+                    else             k_ink_gemv_multi_bf16<16, true><<<grid, 128, 0, st>>>(mp, X, M, K);
                 } else {
                     if (M == 1)      k_ink_gemv_multi_bf16<1, false><<<grid, 128, 0, st>>>(mp, X, M, K);
                     else if (M <= 4) k_ink_gemv_multi_bf16<4, false><<<grid, 128, 0, st>>>(mp, X, M, K);

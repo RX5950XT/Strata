@@ -260,7 +260,7 @@ struct InkRemoteAttn {
         INK_CK(cudaSetDevice(gpu_kv));
         cudaDeviceProp prop{};
         INK_CK(cudaGetDeviceProperties(&prop, gpu_kv));
-        sm_cc1 = prop.major * 10 + prop.minor;
+        sm_cc1 = ink_fake_sm() > 0 ? ink_fake_sm() : prop.major * 10 + prop.minor;
         INK_CK(cudaHostGetDevicePointer((void**)&d1_bell, (void*)h_bell, 0));
         int prio_lo = 0, prio_hi = 0;
         INK_CK(cudaDeviceGetStreamPriorityRange(&prio_lo, &prio_hi));

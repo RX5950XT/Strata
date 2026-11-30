@@ -922,6 +922,7 @@ bool available() {
 #else
     static int cached = -1;
     if (cached >= 0) return cached != 0;
+    if (std::getenv("INK_FAKE_SM")) { cached = 0; return false; }   // fork debug (ink_fake_sm)
     int dev = 0;
     cudaDeviceProp p{};
     if (cudaGetDevice(&dev) != cudaSuccess || cudaGetDeviceProperties(&p, dev) != cudaSuccess) {

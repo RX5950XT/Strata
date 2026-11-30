@@ -1434,6 +1434,7 @@ __device__ __forceinline__ void sk_unpack64_sub_to_i8(
 inline bool ink_has_int8_tc() {
     static int cached = -1;
     if (cached >= 0) return cached != 0;
+    if (ink_fake_sm() > 0) { cached = ink_fake_sm() >= 80; return cached != 0; }
     int dev = 0;
     cudaDeviceProp p{};
     if (cudaGetDevice(&dev) != cudaSuccess || cudaGetDeviceProperties(&p, dev) != cudaSuccess) {
@@ -1447,6 +1448,7 @@ inline bool ink_has_int8_tc() {
 inline bool ink_has_wmma_f16() {
     static int cached = -1;
     if (cached >= 0) return cached != 0;
+    if (ink_fake_sm() > 0) { cached = ink_fake_sm() >= 70 && ink_fake_sm() < 80; return cached != 0; }
     int dev = 0;
     cudaDeviceProp p{};
     if (cudaGetDevice(&dev) != cudaSuccess || cudaGetDeviceProperties(&p, dev) != cudaSuccess) {
