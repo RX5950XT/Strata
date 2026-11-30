@@ -17,6 +17,7 @@
 
 #include "ink_cuda.cuh"
 #include "ink_moe_cuda.cuh"
+#include "ink_remote_moe.cuh"
 
 #include <algorithm>
 #include <atomic>
@@ -949,7 +950,8 @@ inline void launch_ink_moe_hybrid(
     int M,
     InkMoeWorkspace& ws,
     float route_scale = kInkRouteScale,
-    bool force_exact_dec = false) {
+    bool force_exact_dec = false,
+    InkRemoteMoe* remote = nullptr) {   // fork: this layer also has experts on the expert GPU
     // 1. Exact Top-8 / 128 sigmoid router
     if (M <= 16) {
         if (M == 1)      k_ink_router_gemv_smallM<1><<<kInkExperts, 256, 0, st>>>(x_f32, gate_w, ws.r_logits, M);
@@ -966,6 +968,7 @@ inline void launch_ink_moe_hybrid(
             CUBLAS_GEMM_DEFAULT_TENSOR_OP));
     }
     k_ink_router_select_topk8<<<M, 32, 0, st>>>(ws.r_logits, gate_b, ws.topk_idx, ws.topk_w, route_scale, M);
+    if (remote) remote->post(st, ip, M, x_f32, ws.topk_idx, ws.topk_w, force_exact_dec);
 
     if (M == 1) {
         // Zero-sync CUDA-Graph-capturable Doorbell: CPU DDR5 computes tier==2 experts IN PARALLEL with GPU tier==0!
@@ -1069,6 +1072,7 @@ inline void launch_ink_moe_hybrid(
         }
     }
 
+    if (remote) remote->wait_merge(st, M, experts, ws.topk_idx, ws.y_pair);
     // 3. Deterministic 8-slot weighted sum -> y_out [M, 2304]
     dim3 rgrid((kInkHidden / 4 + 255) / 256, M);
     k_ink_moe_reduce8<<<rgrid, 256, 0, st>>>(ws.y_pair, y_out, M);

@@ -2642,22 +2642,17 @@ inline void launch_ink_moe_dispatch_only(
     }
 }
 
-inline void launch_ink_moe(
+// 1. Exact Top-8 / 128 sigmoid router -> ws.topk_idx / ws.topk_w
+inline void launch_ink_moe_route(
     cudaStream_t st,
     cublasHandle_t cublas,
-    const uint8_t* sec4_base,
-    const InkExpertDev* experts,
-    const InkLayerMoeInfo& info,
     const float* gate_w,
     const float* gate_b,
     const float* x_f32,
-    float* y_out,
     int M,
     InkMoeWorkspace& ws,
-    float route_scale = kInkRouteScale,
-    bool force_exact_dec = false,
-    bool run_reduce8 = true) {
-    // 1. Exact Top-8 / 128 sigmoid router
+    float route_scale,
+    bool force_exact_dec) {
     if (M <= 16) {
         if (M == 1)      k_ink_router_gemv_smallM<1><<<kInkExperts, 256, 0, st>>>(x_f32, gate_w, ws.r_logits, M);
         else if (M <= 4) k_ink_router_gemv_smallM<4><<<kInkExperts, 256, 0, st>>>(x_f32, gate_w, ws.r_logits, M);
@@ -2673,6 +2668,24 @@ inline void launch_ink_moe(
             CUBLAS_GEMM_DEFAULT_TENSOR_OP));
     }
     k_ink_router_select_topk8<<<M, 32, 0, st>>>(ws.r_logits, gate_b, ws.topk_idx, ws.topk_w, route_scale, M);
+}
+
+inline void launch_ink_moe(
+    cudaStream_t st,
+    cublasHandle_t cublas,
+    const uint8_t* sec4_base,
+    const InkExpertDev* experts,
+    const InkLayerMoeInfo& info,
+    const float* gate_w,
+    const float* gate_b,
+    const float* x_f32,
+    float* y_out,
+    int M,
+    InkMoeWorkspace& ws,
+    float route_scale = kInkRouteScale,
+    bool force_exact_dec = false,
+    bool run_reduce8 = true) {
+    launch_ink_moe_route(st, cublas, gate_w, gate_b, x_f32, M, ws, route_scale, force_exact_dec);
 
     // 2. Dispatch GPU-resident experts
     launch_ink_moe_dispatch_only(st, sec4_base, experts, info, x_f32, M, ws, force_exact_dec, false);

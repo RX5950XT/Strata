@@ -13,6 +13,7 @@
 #include "ink_remote_attn.cuh"
 #include "ink_cuda.cuh"
 #include "ink_hybrid.cuh"
+#include "ink_remote_moe.cuh"
 #include "ink_kernels.cuh"
 #include "ink_manifest.hpp"
 #include "ink_moe_cuda.cuh"
@@ -94,6 +95,8 @@ struct InkCudaModel {
     InkLayerMoeInfo moe_info[24]{};
     bool layer_has_host[24] = {};
     InkHybridEngine hybrid;
+    // fork: experts the main GPU cannot hold, kept and computed on another GPU (--expert-gpu, ink_remote_moe.cuh)
+    InkRemoteExperts remote;
 
     // Exact 2-stage unembed screening index (for BF16 unembed in SQ-20)
     UnembedScreenIndex unembed_screen;
@@ -106,7 +109,7 @@ struct InkCudaModel {
     }
 
     bool load(const std::string& strata_path, int gpu_id, bool build_screen, std::string& err, size_t extra_reserve_bytes = 0,
-              size_t ctx_growth_bytes = 0, double vram_experts_gb = -1.0) {
+              size_t ctx_growth_bytes = 0, double vram_experts_gb = -1.0, int expert_gpu = -1, size_t expert_gpu_budget = 0) {
         path = strata_path;
         primary_gpu = gpu_id;
         INK_CK(cudaSetDevice(primary_gpu));
@@ -231,6 +234,7 @@ struct InkCudaModel {
             const size_t vram_budget = std::min(exp_cap, (vfree > hyb_reserve) ? (vfree - hyb_reserve) : (size_t)0);
             size_t vram_used = 0, host_used = 0, max_exp_bytes = 0;
             std::vector<uint8_t> in_vram(n_total, 0);
+            size_t remote_used = 0;
             for (uint16_t di : order) {
                 const auto& e = dir[di];
                 max_exp_bytes = std::max<size_t>(max_exp_bytes, e.body_bytes);
@@ -238,10 +242,24 @@ struct InkCudaModel {
                     in_vram[di] = 1;
                     vram_used += e.body_bytes;
                     ++n_vram_experts;
+                } else if (expert_gpu >= 0 && remote_used + e.body_bytes <= expert_gpu_budget) {
+                    in_vram[di] = 2;   // fork: on the expert GPU
+                    remote_used += e.body_bytes;
+                    ++remote.count;
                 } else {
                     host_used += (size_t)((e.body_bytes + 63ull) & ~63ull);
                     ++n_host_experts;
                 }
+            }
+            std::vector<InkExpertDev> h_rtab;
+            if (remote.count > 0) {
+                remote.gpu = expert_gpu;
+                remote.bytes = remote_used;
+                INK_CK(cudaSetDevice(expert_gpu));
+                INK_CK(cudaMalloc(&remote.d_sec, remote_used));
+                INK_CK(cudaSetDevice(primary_gpu));
+                h_rtab.assign(n_total, InkExpertDev{});
+                for (auto& t : h_rtab) t.tier = 2;
             }
             if (n_host_experts > 0) hybrid.alloc_pf_stage(max_exp_bytes);   // fork: from the 256 MiB reserved above
             INK_CK(cudaMalloc(&d_sec4, std::max<size_t>(256, vram_used)));
@@ -252,7 +270,7 @@ struct InkCudaModel {
                 hybrid.orig_host_off.assign((size_t)man.c.n_phys * man.c.n_experts, 0);
             }
 
-            size_t v_cur = 0, h_cur = 0;
+            size_t v_cur = 0, h_cur = 0, r_cur = 0;
             std::vector<uint8_t> tmp_body;
             for (int di = 0; di < n_total; ++di) {
                 const auto& e = dir[di];
@@ -261,11 +279,25 @@ struct InkCudaModel {
                 tmp_body.resize(e.body_bytes);
                 if (!rd.read_at(hdr.sections[4].file_offset + e.body_offset, tmp_body.data(), e.body_bytes, err)) return false;
                 auto& dev = h_exp[key];
-                if (in_vram[di]) {
+                if (in_vram[di] == 1) {
                     INK_CK(cudaMemcpy(d_sec4 + v_cur, tmp_body.data(), e.body_bytes, cudaMemcpyHostToDevice));
                     dev.body_off = v_cur;
                     dev.tier = 0;
                     v_cur += e.body_bytes;
+                } else if (in_vram[di] == 2) {
+                    INK_CK(cudaSetDevice(remote.gpu));
+                    INK_CK(cudaMemcpy(remote.d_sec + r_cur, tmp_body.data(), e.body_bytes, cudaMemcpyHostToDevice));
+                    INK_CK(cudaSetDevice(primary_gpu));
+                    InkExpertDev rd = dev;
+                    rd.body_off = r_cur;
+                    rd.tier = 0;
+                    h_rtab[key] = rd;
+                    if (e.gu_code_id == FMT_SF4) remote.info[il].has_sf4 = true;
+                    else if (e.gu_code_id == FMT_MX8) remote.info[il].has_mx8 = true;
+                    else remote.info[il].has_sk = true;
+                    remote.layer_has[il] = true;
+                    dev.tier = kInkTierRemote;
+                    r_cur += e.body_bytes;
                 } else {
                     uint8_t* hdst = hybrid.h_sec4_pinned + h_cur;
                     std::memcpy(hdst, tmp_body.data(), e.body_bytes);
@@ -287,6 +319,16 @@ struct InkCudaModel {
                 INK_CK(ink_cuda_mem_info(&vf_now, &vt_now));
                 const size_t avail = (vf_now > hyb_post_res) ? (vf_now - hyb_post_res) : 0;
                 hybrid.alloc_staging(max_exp_bytes, avail);
+            }
+            if (remote.count > 0) {
+                INK_CK(cudaSetDevice(remote.gpu));
+                for (int il = 0; il < man.c.n_phys; ++il) {
+                    if (!remote.layer_has[il]) continue;
+                    INK_CK(cudaMalloc(&remote.d_tab[il], (size_t)man.c.n_experts * sizeof(InkExpertDev)));
+                    INK_CK(cudaMemcpy(remote.d_tab[il], h_rtab.data() + (size_t)il * man.c.n_experts,
+                                      (size_t)man.c.n_experts * sizeof(InkExpertDev), cudaMemcpyHostToDevice));
+                }
+                INK_CK(cudaSetDevice(primary_gpu));
             }
         }
         double t_exp = now_s() - t1;
@@ -361,6 +403,8 @@ struct InkCudaModel {
             }
         }
 
+        if (remote.count > 0)
+            std::fprintf(stderr, "[InkCUDA] %zu experts (%.2f GB) on CUDA device %d (--expert-gpu)\n", remote.count, remote.bytes / 1e9, remote.gpu);
         std::fprintf(stderr, "[InkCUDA] Loaded %s (%s): trunk=%.2f GB (%.2fs), experts=%zu VRAM / %zu host (%.2fs, hyb=%d, promo=%d, pf_buf=%.0fMB), sm120_tc=%d, screen=%d\n",
                      strata_path.c_str(), man.build.c_str(), (double)trunk_bytes / 1e9, t_trunk,
                      n_vram_experts, n_host_experts, t_exp, (int)hybrid.active, hybrid.n_promo_slots,
@@ -370,6 +414,7 @@ struct InkCudaModel {
 
     void free_all() {
         hybrid.free_all();
+        remote.free_all(primary_gpu);
         unembed_screen.free_all();
         for (int i = 0; i < 12; ++i) if (d_msg_queries[i]) { cudaFree(d_msg_queries[i]); d_msg_queries[i] = nullptr; }
         for (int il = 0; il < 24; ++il) {
@@ -407,6 +452,7 @@ struct InkCudaRunner {
     // kv_desc[v] of those visits is then a small ring that only stages each new token's K/V row.
     int kv_gpu = -1;
     std::unique_ptr<InkRemoteAttn> ra;
+    std::unique_ptr<InkRemoteMoe> rmoe;   // fork: experts on another GPU (m.remote, ink_remote_moe.cuh)
 
     // fork: with ra, a prompt chunk runs as two halves ("lanes") whose global visits alternate between the GPUs: while
     // the second GPU computes lane 0's global attention, the main GPU runs lane 1 up to its own global visit, and so on.
@@ -717,6 +763,10 @@ struct InkCudaRunner {
         ink_vram_log("runner act");
         moe_ws.alloc(max_batch);
         ink_vram_log("runner moe");
+        if (m.remote.count > 0) {
+            rmoe = std::make_unique<InkRemoteMoe>();
+            rmoe->init(m.primary_gpu, m.remote, max_batch);
+        }
         // Pre-allocate Tensor Core prefill attention workspace outside timed prefill loop when VRAM allows (~140 MB)!
         if (m.sm_cc >= 60 && max_slots <= 4 && max_batch >= 128 && ink_pf_flash_needs_old_bufs(m.sm_cc)) {
             size_t vf = 0, vt = 0;
@@ -1410,16 +1460,29 @@ struct InkCudaRunner {
                 st, cublas, m.d_sec4, m.d_experts[ip], m.moe_info[ip], ip, m.hybrid,
                 (const float*)m.trunk_ptr(p + ".mlp.gate.weight"),
                 (const float*)m.trunk_ptr(p + ".mlp.gate.bias"),
-                d_moe_in, d_moe_raw, M, moe_ws, m.man.c.route_scale, (mode == 2));
+                d_moe_in, d_moe_raw, M, moe_ws, m.man.c.route_scale, (mode == 2),
+                (rmoe && m.remote.layer_has[ip]) ? rmoe.get() : nullptr);
             prof_mark_end(5); prof_mark_start();
             run_sconv_uniform(d_moe_raw, m.d_sconv_mlp[ip], nullptr, d_cur, kInkHidden, 2 * kInkKVDim + kInkHidden, 0, true);
         } else {
             const bool fuse_moe_sconv = ((mode == 0 && M == 1) || mode == 1 || mode == 2);
-            launch_ink_moe(
-                st, cublas, m.d_sec4, m.d_experts[ip], m.moe_info[ip],
-                (const float*)m.trunk_ptr(p + ".mlp.gate.weight"),
-                (const float*)m.trunk_ptr(p + ".mlp.gate.bias"),
-                d_moe_in, d_moe_raw, M, moe_ws, m.man.c.route_scale, (mode == 2), !fuse_moe_sconv);
+            if (rmoe && m.remote.layer_has[ip]) {
+                // fork: the router, then the expert GPU's share runs while this GPU does its own (ink_remote_moe.cuh)
+                launch_ink_moe_route(st, cublas, (const float*)m.trunk_ptr(p + ".mlp.gate.weight"),
+                                     (const float*)m.trunk_ptr(p + ".mlp.gate.bias"), d_moe_in, M, moe_ws,
+                                     m.man.c.route_scale, (mode == 2));
+                rmoe->post(st, ip, M, d_moe_in, moe_ws.topk_idx, moe_ws.topk_w, (mode == 2));
+                launch_ink_moe_dispatch_only(st, m.d_sec4, m.d_experts[ip], m.moe_info[ip], d_moe_in, M, moe_ws, (mode == 2), false);
+                rmoe->wait_merge(st, M, m.d_experts[ip], moe_ws.topk_idx, moe_ws.y_pair);
+                if (!fuse_moe_sconv)
+                    k_ink_moe_reduce8<<<dim3((kInkHidden / 4 + 255) / 256, M), 256, 0, st>>>(moe_ws.y_pair, d_moe_raw, M);
+            } else {
+                launch_ink_moe(
+                    st, cublas, m.d_sec4, m.d_experts[ip], m.moe_info[ip],
+                    (const float*)m.trunk_ptr(p + ".mlp.gate.weight"),
+                    (const float*)m.trunk_ptr(p + ".mlp.gate.bias"),
+                    d_moe_in, d_moe_raw, M, moe_ws, m.man.c.route_scale, (mode == 2), !fuse_moe_sconv);
+            }
             prof_mark_end(5); prof_mark_start();
             if (fuse_moe_sconv) {
                 constexpr int mlp_ch_off = 2 * kInkKVDim + kInkHidden;
@@ -1789,6 +1852,7 @@ struct InkCudaRunner {
 
     void free_all() {
         if (ra) ra->shutdown();
+        if (rmoe) rmoe->shutdown();
         for (auto& e : graph_cache) if (e.exec) cudaGraphExecDestroy(e.exec);
         graph_cache.clear();
         moe_ws.free_all();
