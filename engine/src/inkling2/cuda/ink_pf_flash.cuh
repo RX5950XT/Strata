@@ -36,6 +36,12 @@ __device__ __forceinline__ void pffl_ldsm_x4_t(uint32_t addr, uint32_t& r0, uint
 template <bool F16>
 __device__ __forceinline__ void pffl_mma(float (&d)[4], uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                                          uint32_t b0, uint32_t b1) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ < 800)
+    // m16n8k16 needs sm_80; the host never launches these kernels below sm_80 (ink_pf_flash_launch, ink_dec_tc_ok),
+    // but the sm_75 device pass of a multi-arch build must still assemble.
+    (void)d; (void)a0; (void)a1; (void)a2; (void)a3; (void)b0; (void)b1;
+    __trap();
+#else
     if constexpr (F16)
         asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, "
                      "{%0,%1,%2,%3};\n"
@@ -46,6 +52,7 @@ __device__ __forceinline__ void pffl_mma(float (&d)[4], uint32_t a0, uint32_t a1
                      "{%0,%1,%2,%3};\n"
                      : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
                      : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+#endif
 }
 template <bool F16>
 __device__ __forceinline__ uint32_t pffl_pack(float lo, float hi) {
