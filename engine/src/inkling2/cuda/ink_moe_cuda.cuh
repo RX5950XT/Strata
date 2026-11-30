@@ -1431,32 +1431,26 @@ __device__ __forceinline__ void sk_unpack64_sub_to_i8(
     }
 }
 
-inline bool ink_has_int8_tc() {
-    static int cached = -1;
-    if (cached >= 0) return cached != 0;
-    if (ink_fake_sm() > 0) { cached = ink_fake_sm() >= 80; return cached != 0; }
+// fork: per CUDA device (the current one), so a second GPU of another generation (--expert-gpu) picks its own kernels
+inline int ink_cur_dev_major() {   // 0 when unknown
+    static int cached[32] = {};    // major + 1, 0 = not asked yet
     int dev = 0;
-    cudaDeviceProp p{};
-    if (cudaGetDevice(&dev) != cudaSuccess || cudaGetDeviceProperties(&p, dev) != cudaSuccess) {
-        cached = 0;
-        return false;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 32) return 0;
+    if (cached[dev] == 0) {
+        cudaDeviceProp p{};
+        cached[dev] = (cudaGetDeviceProperties(&p, dev) == cudaSuccess) ? p.major + 1 : 1;
     }
-    cached = (p.major >= 8) ? 1 : 0;
-    return cached != 0;
+    return cached[dev] - 1;
+}
+
+inline bool ink_has_int8_tc() {
+    if (ink_fake_sm() > 0) return ink_fake_sm() >= 80;
+    return ink_cur_dev_major() >= 8;
 }
 
 inline bool ink_has_wmma_f16() {
-    static int cached = -1;
-    if (cached >= 0) return cached != 0;
-    if (ink_fake_sm() > 0) { cached = ink_fake_sm() >= 70 && ink_fake_sm() < 80; return cached != 0; }
-    int dev = 0;
-    cudaDeviceProp p{};
-    if (cudaGetDevice(&dev) != cudaSuccess || cudaGetDeviceProperties(&p, dev) != cudaSuccess) {
-        cached = 0;
-        return false;
-    }
-    cached = (p.major == 7) ? 1 : 0;  // Volta sm_70 (V100) + Turing sm_75 (RTX 2080 Ti)
-    return cached != 0;
+    if (ink_fake_sm() > 0) return ink_fake_sm() >= 70 && ink_fake_sm() < 80;
+    return ink_cur_dev_major() == 7;  // Volta sm_70 (V100) + Turing sm_75 (RTX 2080 Ti)
 }
 
 // fork: 16-byte async copy global -> shared (sm_80+), used to fetch the next k group's activations during the MMAs
@@ -2559,7 +2553,10 @@ inline void launch_ink_moe_dispatch_only(
             k_ink_moe_wmma_f16<true, 16><<<grid, 256, 0, st>>>(sec4_base, experts, ws.tb, x_f32, nullptr, ws.h_f32);
             k_ink_moe_wmma_f16<false, 16><<<grid, 256, 0, st>>>(sec4_base, experts, ws.tb, ws.h_f32, ws.topk_w, ws.y_pair);
         } else {
-            static bool s_carveout_set = false;
+            static bool s_carveout_set_dev[32] = {};   // fork: a function attribute is set per device
+            int cur_dev = 0;
+            cudaGetDevice(&cur_dev);
+            bool& s_carveout_set = s_carveout_set_dev[cur_dev & 31];
             if (!s_carveout_set) {
                 cudaFuncSetAttribute(k_ink_moe_wmma_f16_bk64<true,  false>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
                 cudaFuncSetAttribute(k_ink_moe_wmma_f16_bk64<false, false>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);

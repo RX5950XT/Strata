@@ -173,10 +173,6 @@ public:
                 cudaGetDeviceProperties(&p1, expert_gpu) != cudaSuccess) {
                 std::fprintf(stderr, "[InkCUDA] --expert-gpu %d: no such CUDA device; extra experts stay in system RAM\n", expert_gpu);
                 expert_gpu = -1;
-            } else if ((p1.major != prop.major || p1.minor != prop.minor) && strata::ink::ink_fake_sm() == 0) {
-                std::fprintf(stderr, "[InkCUDA] --expert-gpu %d is sm_%d%d, the main GPU sm_%d%d: extra experts stay in system RAM "
-                             "(the MoE kernels are chosen once per process)\n", expert_gpu, p1.major, p1.minor, prop.major, prop.minor);
-                expert_gpu = -1;
             } else {
                 size_t f1 = 0, t1 = 0;
                 INK_CK(cudaSetDevice(expert_gpu));

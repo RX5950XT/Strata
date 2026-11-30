@@ -12,7 +12,7 @@
 //   host thread (bound to the second GPU): copies the request up, runs the same MoE kernels over the experts it holds
 //              (a table where they are tier 0 and all others tier 2), adds each token's remote slots in slot order,
 //              copies the [M, 2304] sum down and acks.
-// Both cards must have the same compute capability (the MoE kernel choice is cached per process).
+// The two cards may differ (the MoE kernel choice is made per device).
 #pragma once
 #include "ink_moe_cuda.cuh"
 
