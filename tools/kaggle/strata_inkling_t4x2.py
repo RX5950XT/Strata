@@ -83,7 +83,7 @@ def engine(name, src):
 def download(model_file):
     from huggingface_hub import hf_hub_download
     out = WORK / "models"
-    for f in (model_file, "chat_template.jinja"):
+    for f in (model_file, "chat_template.jinja", "tokenizer.json"):     # the .strata files carry no tokenizer
         t = time.time()
         hf_hub_download(HF_REPO, f, revision=HF_REV, local_dir=out)
         print(f"{f}: {time.time() - t:.0f} s", flush=True)
@@ -146,9 +146,12 @@ def main():
     exe = engine(kind, src)
     model = download(f"Inkling-2-Mini-Uncensored-{MODEL}.strata")
     tok = WORK / "tokenizer" / MODEL
-    if not (tok / "vocab.json").is_file():
-        sh([str(exe), "--export-tokenizer", str(model), str(tok)])
-        shutil.copy2(model.parent / "chat_template.jinja", tok / "chat_template.jinja")
+    if not (tok / "vocab.json").is_file():                            # the server's own converter (HF tokenizer.json -> vocab/merges)
+        sys.path.insert(0, str(repo / "terminal" / "tools"))
+        import inkling_tokenizer
+        inkling_tokenizer.convert_files(model.parent / "tokenizer.json", model.parent / "chat_template.jinja", tok)
+        if not (tok / "vocab.json").is_file():
+            raise SystemExit(f"tokenizer conversion wrote no vocab.json in {tok}")
     name = f"inkling-2-mini-uncensored-{MODEL.lower()}"
     log = WORK / f"{name}.log"
     cfg = {"exe": str(exe), "args": ["--native", str(model), "--max-context", str(CONTEXT), *eargs],
