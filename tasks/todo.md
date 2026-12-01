@@ -1,3 +1,12 @@
+# 上游 0.2.23 合併＋Kaggle T4×2＋SQ-15／SQ-20 提速（11/30–12/01，分支 merge/upstream-0.2.23，已 push，未併進 main）
+
+- [x] Inkling 引擎留 fork 版（Kaggle 實測 SQ-10 fork 生成 8K 以上快 2.5 倍以上），其他照上游；上游 server 沒 `dflash2.safetensors` 時 fork 引擎改用自帶 DSpark。fork 引擎編得出 sm_75。
+- [x] `--expert-gpu auto`（預設）：主卡放不下的專家放第二張卡、在那裡算，MoE kernel 依各卡世代挑。Windows 第二張卡不建 CUDA graph（instantiate 會卡死）；Linux 照建（不建慢 10–17%）。`--bench` 自動把上下文開到 prompt＋生成長度（之前 32K 寫出界當機）。
+- [x] Kaggle 腳本 `tools/kaggle/strata_inkling_t4x2.py` 看 `nvidia-smi` 選引擎：2 卡 SQ-10/15 fork `--kv-gpu 1`、SQ-20 上游切層；1 卡 fork；沒卡就停。T4×2 實跑過（v4，fork `b023cf5`），數字在 docs/KAGGLE_T4.md。
+- [x] 本機雙卡三輪（docs/INKLING-UNCENSORED.md）：新引擎 SQ-15 聊天 50 對舊 37、SQ-20 1K 35 對 17 tok/s。面板 SQ-15／SQ-20 設定改用 `engine-local/inkling/strata-inkling-merged.exe`（舊設定 `configs/*.json.bak-20261201`），經 server.py 實答過。SQ-10 設定沒動。
+- [ ] 未解：本機 `--kv-gpu 1`＋專家不全在主卡時，約 3–5 次有 1 次整趟慢好幾倍（合併前也會，Kaggle Linux 沒有）。慢時主卡注意力請求間空檔 6 → 15–21 ms、3060 Ti 本身 0.1 ms。已排除：優先權、CPU 幫手睡著、保溫查詢搶鎖；nsys 錄不到解碼段。
+- [ ] 併進 main；Terminal 測試 4225 過、3 失敗（2 個純上游也失敗）；HIP／SYCL／Metal 這次沒編。
+
 # 上游 0.2.22 合併（2026-11-27，已併進 main 並 push，分支已刪）
 
 - [x] Inkling 引擎整個留 fork 版：本機兩邊輪流各兩輪，fork 讀 prompt 快 1.3–3.5 倍、雙卡生成快 2–3 倍（上游雙卡是 `--layer-split`，每步等 3060 Ti）。數字在 docs/INKLING-UNCENSORED.md。CMake 拿掉上游 Inkling 專屬測試，`engine/src/inkling2/`、`include/strata/inkling2/` 跟 main 完全相同；Inkling 輸出雜湊合併前後相同。
@@ -57,18 +66,9 @@
 
 Review：prefill `moe_fused_iq.cu` 的同類修改與 `v_perm` 廣播在 gfx1100/gfx1201 無效果，已撤回。WSL 已安裝 ROCm 7.2.4 編譯器（hipcc、rocm-llvm、hip-dev）供 HIP 編譯檢查。
 
-# CPU／RAM 瓶頸實測
+# CPU／RAM 瓶頸實測（10/14）
 
-- [x] 使用實際 orca IQ3_XXS expert 與既有 CPU kernel，比較 CPU 快取／RAM 讀取。
-- [x] 同時量純讀取速度、CPU 時脈估計及可用硬體 counters，交錯重複測量。
-- [x] 以可還原的 CPU boost 控制量測時脈；較低時脈限制未實現，沒有冒稱成功。
-- [x] 保存原始數據、還原環境，回報主要限制及驗證邊界。
-
-完成標準：有同工作量的對照數據，可以判定主因；不能以 CPU 使用率或有效 GB/s 直接冒充 RAM 飽和量測。
-
-Review：同一程序內兩批共 384 個短段（正常／停用 boost 各半），正常組每個 token 數 48 對；移除大部分 RAM 讀取可省 21–27%，gate/up 仍為最大階段，定位 CPU 側處理為主，RAM 供料次之。DMA 對照證實供料競爭會增加 RAM 組耗時。完整 100k／200k 生成回合因輸出／路由不同，不作純時脈因果證據。正式 config 不變，原電源模式已還原，本次私有測試程序已關閉；完整紀錄在 bench/results/2026-10-14-local-5700x-cpu-ram/。
-
-更正：使用者確認 PBO 全程開啟。上述 boost 對照只變更 Windows 電源方案，沒有切換 BIOS PBO；開啟 PBO 不是新的改善，進一步調整 PBO 參數的增益未驗證。
+- [x] SC117 orca 解碼瓶頸主要在 CPU 處理（gate/up 最大），RAM 供料次之；PBO 全程開著。紀錄在 bench/results/2026-10-14-local-5700x-cpu-ram/。
 
 # 解碼速度還能擠多少（0.2.11）
 

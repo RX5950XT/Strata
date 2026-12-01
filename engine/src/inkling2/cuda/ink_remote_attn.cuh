@@ -189,6 +189,7 @@ __global__ void __launch_bounds__(256) k_ra_import_kv(const uint8_t* __restrict_
 struct InkRemoteAttn {
     int gpu_main = 0, gpu_kv = 1;
     int max_slots = 1, max_ctx = 0, max_batch = 0, tree_cap = 0;
+    std::atomic<bool> eager_only{false};   // fork: set on Windows when --expert-gpu is also in use (see InkRemoteMoe::launch)
     bool fp8 = true;
     InkRaLayout L;                     // layout for max_batch tokens (buffer sizes)
 
@@ -260,7 +261,7 @@ struct InkRemoteAttn {
         INK_CK(cudaSetDevice(gpu_kv));
         cudaDeviceProp prop{};
         INK_CK(cudaGetDeviceProperties(&prop, gpu_kv));
-        sm_cc1 = prop.major * 10 + prop.minor;
+        sm_cc1 = ink_fake_sm() > 0 ? ink_fake_sm() : prop.major * 10 + prop.minor;
         INK_CK(cudaHostGetDevicePointer((void**)&d1_bell, (void*)h_bell, 0));
         int prio_lo = 0, prio_hi = 0;
         INK_CK(cudaDeviceGetStreamPriorityRange(&prio_lo, &prio_hi));
@@ -463,7 +464,7 @@ struct InkRemoteAttn {
     bool launch(int buf, int visit, int mode, int M, int slot0, int p0) {
         if (visit < 0 || visit >= kInkVisits || M <= 0 || M > max_batch || (!kv1[visit].k_f8 && !kv1[visit].k_f16)) return false;
         // prefill (tensor-core path, cuBLAS) runs eagerly; decode / tree / batched requests replay a cached graph
-        if ((mode == 0 && M >= 128) || check_on() || buf != 0) { enqueue(buf, visit, mode, M, slot0, p0); return cudaGetLastError() == cudaSuccess; }
+        if ((mode == 0 && M >= 128) || check_on() || buf != 0 || eager_only.load(std::memory_order_relaxed)) { enqueue(buf, visit, mode, M, slot0, p0); return cudaGetLastError() == cudaSuccess; }
         for (auto& g : graphs) {
             if (g.first.visit == visit && g.first.mode == mode && g.first.M == M) return cudaGraphLaunch(g.second, st1) == cudaSuccess;
         }

@@ -920,22 +920,21 @@ bool available() {
 #if !defined(CUDART_VERSION) || (CUDART_VERSION < 12080)
     return false;
 #else
-    static int cached = -1;
-    if (cached >= 0) return cached != 0;
+    if (std::getenv("INK_FAKE_SM")) return false;   // fork debug (ink_fake_sm)
+    static int cached_dev[32] = {};   // fork: per device (0 = not asked, 1 = no, 2 = yes), for a second GPU (--expert-gpu)
     int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 32) return false;
+    int& cached = cached_dev[dev];
+    if (cached) return cached == 2;
     cudaDeviceProp p{};
-    if (cudaGetDevice(&dev) != cudaSuccess || cudaGetDeviceProperties(&p, dev) != cudaSuccess) {
-        cached = 0;
-        return false;
-    }
-    if (p.major != 12 || (p.minor != 0 && p.minor != 1)) {
-        cached = 0;
+    if (cudaGetDeviceProperties(&p, dev) != cudaSuccess || p.major != 12 || (p.minor != 0 && p.minor != 1)) {
+        cached = 1;
         return false;
     }
     cudaFuncAttributes attr{};
     cached = (cudaFuncGetAttributes(&attr, (const void*)k_moe_sf4_tc<true, 64>) == cudaSuccess &&
-              attr.binaryVersion >= 120) ? 1 : 0;
-    return cached != 0;
+              attr.binaryVersion >= 120) ? 2 : 1;
+    return cached == 2;
 #endif
 }
 

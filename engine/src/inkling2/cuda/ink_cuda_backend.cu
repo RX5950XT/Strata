@@ -143,7 +143,7 @@ public:
         const size_t dspark_ctx = (opts.enable_dspark && mf.m.dspark.present)
             ? ctx * (size_t)strata::ink::kInkKVDim * 2 * 2 + (32ull << 20) : 0;
         // fork: with the fused prefill kernel (sm_80+) the cuBLAS prefill buffers are not allocated
-        const size_t pf_pack = strata::ink::ink_pf_flash_needs_old_bufs(prop.major * 10 + prop.minor)
+        const size_t pf_pack = strata::ink::ink_pf_flash_needs_old_bufs(strata::ink::ink_fake_sm() > 0 ? strata::ink::ink_fake_sm() : prop.major * 10 + prop.minor)
             ? strata::ink::InkCudaRunner::pf_attn_bytes(std::max(eff_chunk, (int)strata::ink::kInkMaxTree)) : 0;
         const size_t min_reserve_bytes = min_kv_bytes + ws_pad;
         // Only for 1..4 slots; with more slots the runner still shrinks max_ctx to what fits, as upstream does.
@@ -161,7 +161,38 @@ public:
             std::fprintf(stderr, "[vram] %-14s free %6.0f MiB of %6.0f\n", what, f / 1048576.0, t / 1048576.0);
         };
         vlog("start");
-        if (!model_.load(mf.path, gpu_id_, build_screen, err, min_reserve_bytes, ctx_growth_bytes, opts.vram_experts_gb)) return false;
+        // fork: --expert-gpu (auto = the --kv-gpu device): experts the main GPU cannot hold go to that GPU, before system RAM.
+        // Its budget is what is free there after the global KV (when it is there too), the remote-attention and MoE work
+        // buffers for a prompt chunk, and a margin for its CUDA context and cuBLAS.
+        int expert_gpu = opts.expert_gpu == -2 ? (kv_remote ? opts.kv_gpu : -1) : opts.expert_gpu;
+        size_t expert_budget = 0;
+        if (expert_gpu >= 0 && expert_gpu != gpu_id_) {
+            int n_dev = 0;
+            cudaDeviceProp p1{};
+            if (cudaGetDeviceCount(&n_dev) != cudaSuccess || expert_gpu >= n_dev ||
+                cudaGetDeviceProperties(&p1, expert_gpu) != cudaSuccess) {
+                std::fprintf(stderr, "[InkCUDA] --expert-gpu %d: no such CUDA device; extra experts stay in system RAM\n", expert_gpu);
+                expert_gpu = -1;
+            } else {
+                size_t f1 = 0, t1 = 0;
+                INK_CK(cudaSetDevice(expert_gpu));
+                INK_CK(cudaMemGetInfo(&f1, &t1));
+                INK_CK(cudaSetDevice(gpu_id_));
+                const size_t mb = (size_t)std::max(eff_chunk, 64);
+                const size_t moe_ws = mb * strata::ink::kInkTopK * (size_t)(strata::ink::kInkInter + strata::ink::kInkHidden) * 4 * 5 / 4
+                                    + mb * strata::ink::kInkHidden * 4 * 2;
+                const size_t ra_ws = (expert_gpu == opts.kv_gpu && kv_remote) ? glob_kv + (512ull << 20) : 0;
+                const char* cap_gb = std::getenv("INK_EXPERT_GPU_GB");   // test cap (then a smaller margin)
+                const size_t margin = cap_gb ? (256ull << 20) : (1024ull << 20);
+                const size_t need = moe_ws + ra_ws + margin;
+                expert_budget = f1 > need ? f1 - need : 0;
+                if (cap_gb) expert_budget = std::min(expert_budget, (size_t)(std::atof(cap_gb) * 1073741824.0));
+            }
+        } else {
+            expert_gpu = -1;
+        }
+        if (!model_.load(mf.path, gpu_id_, build_screen, err, min_reserve_bytes, ctx_growth_bytes, opts.vram_experts_gb,
+                         expert_gpu, expert_budget)) return false;
         vlog("model");
 
         auto cuda_kvd = (kv_dtype_ == KvDtype::FP8_E4M3) ? strata::ink::InkKvDtype::FP8

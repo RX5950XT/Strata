@@ -85,7 +85,7 @@ static int cmd_info(const std::string& file, const std::string& vision, const st
         images = vision_probe(vision, vi, verr) ? 1 : 0;
         if (!images) fprintf(stderr, "vision shard: %s\n", verr.c_str());
     }
-    printf("arch=inkling2_loop format=%s build=%s layers=%d visits=%d hidden=%d vocab=%d experts=%d eos=%d drafter=%s images=%d image_pad=%d parallel=%d\n",
+    printf("arch=inkling2_loop format=%s build=%s layers=%d visits=%d hidden=%d vocab=%d experts=%d eos=%d drafter=%s images=%d image_pad=%d parallel=%d expert_gpu=1\n",
            source_kind_name(mf.kind),
            m.build.empty() ? "unknown" : m.build.c_str(),
            m.c.n_phys, m.c.n_visits, m.c.hidden, m.c.vocab_unpadded, m.c.n_experts, m.c.eos_token_id,
@@ -131,6 +131,12 @@ static int cmd_bench(const std::string& model_path, const BackendOpts& bopts, in
     }
     BackendOpts bo = bopts;
     bo.enable_dspark = use_dspark;
+    // fork: room for the prompt, the generated tokens and a draft tree. With the default 32768 a 32K prompt wrote past
+    // the KV cache while generating (Kaggle T4: illegal memory access in 3 of 4 runs).
+    if (bo.max_ctx < prompt_len + gen_len + 64) {
+        bo.max_ctx = prompt_len + gen_len + 64;
+        fprintf(stderr, "[bench] --max-context raised to %d (prompt + generated tokens)\n", bo.max_ctx);
+    }
     auto backend = make_default_backend(force_cpu, &bo);
     if (!backend->init(mf, bo, err)) {
         fprintf(stderr, "init: %s\n", err.c_str());
@@ -450,6 +456,9 @@ int main(int argc, char** argv) {
             cfg.bopts.draft_max_pos = std::max(0, std::atoi(next().c_str()));
         } else if (a == "--kv-gpu") {
             cfg.bopts.kv_gpu = std::atoi(next().c_str());
+        } else if (a == "--expert-gpu") {
+            const std::string v = next();
+            cfg.bopts.expert_gpu = (v == "auto") ? -2 : (v == "off") ? -1 : std::atoi(v.c_str());
         } else if (a == "--gpus") {
             cfg.bopts.gpus = std::max(1, std::atoi(next().c_str()));
         } else if (a == "--ep-split") {
@@ -476,7 +485,7 @@ int main(int argc, char** argv) {
                    "  --selfcheck [--native PATH] [--verify-hash] [--cpu] [--gpus 1|2] [--kv fp16|fp8|k8v8|k8v4]\n"
                    "  --bench --native PATH [--parallel 1..64] [--gpus 1|2] [--ep-split F] [--vram-reserve-mib N] [--cpu-threads N] [--kv auto|fp16|fp8|k8v8|k8v4] [--prompt-len N] [--gen N]\n"
                    "  --kld-eval REF.bin --native PATH\n"
-                   "  --serve --native PATH [--vision VISION] [--dspark PATH] [--max-context N] [--parallel 1..64] [--gpus 1|2] [--kv-gpu N] [--draft auto|dspark|off] [--draft-max-pos N]\n",
+                   "  --serve --native PATH [--vision VISION] [--dspark PATH] [--max-context N] [--parallel 1..64] [--gpus 1|2] [--kv-gpu N] [--expert-gpu N|auto|off] [--draft auto|dspark|off] [--draft-max-pos N]\n",
                    INKLING_VERSION);
             return 0;
         } else {
