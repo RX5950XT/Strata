@@ -131,6 +131,12 @@ static int cmd_bench(const std::string& model_path, const BackendOpts& bopts, in
     }
     BackendOpts bo = bopts;
     bo.enable_dspark = use_dspark;
+    // fork: room for the prompt, the generated tokens and a draft tree. With the default 32768 a 32K prompt wrote past
+    // the KV cache while generating (Kaggle T4: illegal memory access in 3 of 4 runs).
+    if (bo.max_ctx < prompt_len + gen_len + 64) {
+        bo.max_ctx = prompt_len + gen_len + 64;
+        fprintf(stderr, "[bench] --max-context raised to %d (prompt + generated tokens)\n", bo.max_ctx);
+    }
     auto backend = make_default_backend(force_cpu, &bo);
     if (!backend->init(mf, bo, err)) {
         fprintf(stderr, "init: %s\n", err.c_str());

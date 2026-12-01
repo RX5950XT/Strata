@@ -189,7 +189,7 @@ __global__ void __launch_bounds__(256) k_ra_import_kv(const uint8_t* __restrict_
 struct InkRemoteAttn {
     int gpu_main = 0, gpu_kv = 1;
     int max_slots = 1, max_ctx = 0, max_batch = 0, tree_cap = 0;
-    std::atomic<bool> eager_only{false};   // fork: set when --expert-gpu is also in use (see InkRemoteMoe::launch)
+    std::atomic<bool> eager_only{false};   // fork: set on Windows when --expert-gpu is also in use (see InkRemoteMoe::launch)
     bool fp8 = true;
     InkRaLayout L;                     // layout for max_batch tokens (buffer sizes)
 

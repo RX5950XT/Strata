@@ -5,8 +5,7 @@
 // only the global-attention KV and has ~12 GB free. Here it keeps those experts and computes them itself, so only the
 // activations (M x 9 KB) and the weighted sum (M x 9 KB) cross PCIe.
 //
-// How (per MoE visit, also inside the main GPU's CUDA graphs; same doorbell scheme as ink_remote_attn.cuh; the expert
-// GPU side runs eagerly, see launch()):
+// How (per MoE visit, also inside the main GPU's CUDA graphs; same doorbell scheme as ink_remote_attn.cuh):
 //   main GPU:  router -> k_rm_pack (x, top-8 ids and weights into mapped host memory) -> k_rm_ring -> its own experts
 //              -> k_rm_wait_merge (spins on the ack; the sum of the remote slots goes into the first remote slot of each
 //              token, the other remote slots become 0) -> the usual 8-slot reduction.
@@ -169,6 +168,8 @@ struct InkRemoteMoe {
     float* d1_x = nullptr;
     float* d1_out = nullptr;
     uint32_t* d1_ack_count = nullptr;
+    struct GraphKey { int layer, M, exact; };
+    std::vector<std::pair<GraphKey, cudaGraphExec_t>> graphs;
 
     std::thread worker;
     std::atomic<bool> stop{false};
@@ -229,14 +230,28 @@ struct InkRemoteMoe {
         k_rm_ack<<<1, 32, 0, st1>>>(d1_bell, d1_ack_count);
     }
 
-    // Always eager, never a CUDA graph built here: on Windows (RTX 5060 Ti main + RTX 3060 Ti, 2026-12-01) a
-    // cudaGraphInstantiate on this card, made while the main card spins on a doorbell, did not return in 3 of 3 runs
-    // (SQ-20, 200K context). Eager requests ran 4 of 4. The same holds for the remote-attention thread when this one
-    // exists (InkRemoteAttn::eager_only).
     bool launch(int layer, int M, bool exact) {
         if (layer < 0 || layer >= kInkPhysLayers || M <= 0 || M > max_batch || !rx->d_tab[layer]) return false;
+        // Windows: always eager, no graph built on this card. With an RTX 5060 Ti + RTX 3060 Ti (2026-12-01), a
+        // cudaGraphInstantiate here, made while the main card spins on a doorbell, did not return in 3 of 3 runs
+        // (SQ-20, 200K context); eager ran 4 of 4. The remote-attention thread does the same (InkRemoteAttn::eager_only).
+        // Linux keeps the graphs: no hang seen on Kaggle 2x T4, and the eager build decoded 10-17% slower there.
+#ifdef _WIN32
+        constexpr bool kEagerOnly = true;
+#else
+        constexpr bool kEagerOnly = false;
+#endif
+        if (M > 32 || kEagerOnly) { enqueue(layer, M, exact); return cudaGetLastError() == cudaSuccess; }   // prompt chunks: eager
+        for (auto& g : graphs)
+            if (g.first.layer == layer && g.first.M == M && g.first.exact == (int)exact) return cudaGraphLaunch(g.second, st1) == cudaSuccess;
+        cudaGraph_t gr = nullptr;
+        cudaGraphExec_t ex = nullptr;
+        if (cudaStreamBeginCapture(st1, cudaStreamCaptureModeThreadLocal) != cudaSuccess) return false;
         enqueue(layer, M, exact);
-        return cudaGetLastError() == cudaSuccess;
+        if (cudaStreamEndCapture(st1, &gr) != cudaSuccess || cudaGraphInstantiate(&ex, gr, nullptr, nullptr, 0) != cudaSuccess) return false;
+        cudaGraphDestroy(gr);
+        graphs.push_back({GraphKey{layer, M, (int)exact}, ex});
+        return cudaGraphLaunch(ex, st1) == cudaSuccess;
     }
 
     void warm() {   // keep the expert GPU at working clocks between requests (see ink_remote_attn.cuh)
@@ -284,6 +299,8 @@ struct InkRemoteMoe {
         if (!h_bell) return;
         cudaSetDevice(gpu_x);
         cudaStreamSynchronize(st1);
+        for (auto& g : graphs) cudaGraphExecDestroy(g.second);
+        graphs.clear();
         ws1.free_all();
         cudaFree(d1_x); cudaFree(d1_out); cudaFree(d1_ack_count);
         if (st1) cudaStreamDestroy(st1);
