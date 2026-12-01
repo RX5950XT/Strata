@@ -3,7 +3,7 @@
 - [x] Inkling 引擎留 fork 版（Kaggle 實測 SQ-10 fork 生成 8K 以上快 2.5 倍以上），其他照上游；上游 server 沒 `dflash2.safetensors` 時 fork 引擎改用自帶 DSpark。fork 引擎編得出 sm_75。
 - [x] `--expert-gpu auto`（預設）：主卡放不下的專家放第二張卡、在那裡算，MoE kernel 依各卡世代挑。Windows 第二張卡不建 CUDA graph（instantiate 會卡死）；Linux 照建（不建慢 10–17%）。`--bench` 自動把上下文開到 prompt＋生成長度（之前 32K 寫出界當機）。
 - [x] Kaggle 腳本 `tools/kaggle/strata_inkling_t4x2.py` 看 `nvidia-smi` 選引擎：2 卡 SQ-10/15 fork `--kv-gpu 1`、SQ-20 上游切層；1 卡 fork；沒卡就停。T4×2 實跑過（v4，fork `b023cf5`），數字在 docs/KAGGLE_T4.md。
-- [x] 本機雙卡三輪（docs/INKLING-UNCENSORED.md）：新引擎 SQ-15 聊天 50 對舊 37、SQ-20 1K 35 對 17 tok/s。面板 SQ-15／SQ-20 設定改用 `engine-local/inkling/strata-inkling-merged.exe`（舊設定 `configs/*.json.bak-20261201`），經 server.py 實答過。SQ-10 設定沒動。
+- [x] 本機雙卡三輪（docs/INKLING-UNCENSORED.md）：新引擎 SQ-15 聊天 50 對舊 37、SQ-20 1K 35 對 17 tok/s。面板 SQ-10（雙卡、單卡 112K）／SQ-15／SQ-20 設定都改用 `engine-local/inkling/strata-inkling-merged.exe`（舊設定 `configs/*.json.bak-20261201`），經 server.py 實答過。SQ-10 新舊交錯：雙卡 32K 生成 108 對 96、單卡 1K 181 對 162，聊天和單卡 32K 差在雜訊內。
 - [ ] 未解：本機 `--kv-gpu 1`＋專家不全在主卡時，約 3–5 次有 1 次整趟慢好幾倍（合併前也會，Kaggle Linux 沒有）。慢時主卡注意力請求間空檔 6 → 15–21 ms、3060 Ti 本身 0.1 ms。已排除：優先權、CPU 幫手睡著、保溫查詢搶鎖；nsys 錄不到解碼段。
 - [x] 併進 main。Terminal 測試 4225 過、3 失敗（2 個純上游也失敗）；HIP／SYCL／Metal 這次沒編。
 
