@@ -32,15 +32,36 @@ TUNNEL = env("TUNNEL", True)                   # Cloudflare quick tunnel (a rand
 KEEP_ALIVE_HOURS = env("KEEP_ALIVE_HOURS", 11.5)
 PORT = 8080
 WORK = Path(env("WORK", "/tmp/strata"))
-FORK = ("https://github.com/RX5950XT/Strata", env("FORK_REV", "51ed366d4d06e87496a56726971a763dd72a098a"))
+FORK = ("https://github.com/RX5950XT/Strata", env("FORK_REV", "5fab809faa13dccd5835246e1e435d8bb008312b"))
 UPSTREAM = ("https://github.com/Niko1221/Strata", "8db8753d55850a1e36cf61db19faf8f08fa90f30")   # 0.2.23
 HF_REPO, HF_REV = "RX5950XT/Inkling-2-Mini-Uncensored-Strata", "03f8c823971cf7fe5e22c32ba047bc72bce962ed"
 
-PLANS = {   # model -> (engine source, engine args, server drafting)
-    "SQ-10": ("fork", ["--kv", "fp8", "--kv-gpu", "1", "--chunk", "2048"], "dspark"),
-    "SQ-15": ("fork", ["--kv", "fp8", "--kv-gpu", "1", "--chunk", "2048"], "dspark"),
-    "SQ-20": ("upstream", ["--kv", "fp8", "--gpus", "2", "--layer-split", "auto"], "off"),
-}
+MODELS = ("SQ-10", "SQ-15", "SQ-20")
+FORK_2GPU = ["--kv", "fp8", "--kv-gpu", "1", "--chunk", "2048"]     # experts GPU 0 cannot hold go to GPU 1 (--expert-gpu auto)
+FORK_1GPU = ["--kv", "fp8", "--chunk", "2048"]                       # one card: extra experts stay in system RAM
+UPSTREAM_2GPU = ["--kv", "fp8", "--gpus", "2", "--layer-split", "auto"]
+
+
+def gpus():
+    """[(name, MiB, sm)] from nvidia-smi, e.g. ("Tesla T4", 15360, 75)."""
+    out = sh("nvidia-smi --query-gpu=name,memory.total,compute_cap --format=csv,noheader,nounits")
+    found = []
+    for line in out.strip().splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) == 3 and re.fullmatch(r"\d+(\.\d+)?", parts[2]):
+            found.append((parts[0], int(float(parts[1])), int(round(float(parts[2]) * 10))))
+    if not found:
+        raise SystemExit("no NVIDIA GPU found: set Accelerator to \"GPU T4 x2\"")
+    return found
+
+
+def plan(model, cards):
+    """(engine source, engine args, server drafting) for this model on the cards found."""
+    if len(cards) >= 2:
+        if model == "SQ-20":
+            return "upstream", UPSTREAM_2GPU, "off"
+        return "fork", FORK_2GPU, "dspark"
+    return "fork", FORK_1GPU, "dspark"
 
 
 def sh(cmd, check=True, **kw):
@@ -61,19 +82,20 @@ def checkout(name, url, rev):
     return src
 
 
-def engine(name, src):
-    """strata-inkling for sm_75: a prebuilt one from an attached Kaggle input (bin-<name>/strata-inkling), else built here (85 s on Kaggle)."""
-    for p in sorted(Path("/kaggle/input").glob(f"*/bin-{'up' if name == 'upstream' else name}/strata-inkling")):
+def engine(name, src, sm):
+    """strata-inkling for this GPU generation: on a T4 (sm_75) a prebuilt one from an attached Kaggle input
+    (bin-<name>/strata-inkling), else built here (85 s on Kaggle)."""
+    for p in sorted(Path("/kaggle/input").glob(f"*/bin-{'up' if name == 'upstream' else name}/strata-inkling")) if sm == "75" else []:
         dst = WORK / f"bin-{name}" / "strata-inkling"
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, dst); dst.chmod(0o755)
         print("prebuilt engine:", p, flush=True)
         return dst
-    b = WORK / f"build-{name}"
+    b = WORK / f"build-{name}-sm{sm.replace(';', '-')}"
     exe = b / "strata-inkling"
     if not exe.is_file():
         sh(f"cmake -S {src}/engine/src/inkling2 -B {b} -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTRATA_ENABLE_CUDA=ON "
-           f"-DSTRATA_INK_CUDA_ARCHS=75 -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc > {WORK}/cmake-{name}.log 2>&1")
+           f"'-DSTRATA_INK_CUDA_ARCHS={sm}' -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc > {WORK}/cmake-{name}.log 2>&1")
         t = time.time()
         sh(f"cmake --build {b} --target strata-inkling -j {os.cpu_count() or 4} > {WORK}/build-{name}.log 2>&1 "
            f"|| (grep -E ' error|FAILED' {WORK}/build-{name}.log | head -20; exit 1)")
@@ -161,14 +183,16 @@ def api_key():
 
 
 def main():
-    if MODEL not in PLANS:
-        raise SystemExit(f"MODEL must be one of {list(PLANS)}")
+    if MODEL not in MODELS:
+        raise SystemExit(f"MODEL must be one of {list(MODELS)}")
     WORK.mkdir(parents=True, exist_ok=True)
-    sh("nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader")
-    kind, eargs, drafting = PLANS[MODEL]
+    cards = gpus()
+    kind, eargs, drafting = plan(MODEL, cards)
+    sm = ";".join(str(x) for x in sorted({c[2] for c in cards}))      # one build for every GPU generation found
+    print(f"{len(cards)} GPU(s): {', '.join(f'{n} {m // 1024} GB sm_{s}' for n, m, s in cards)} -> {kind} engine {' '.join(eargs)}", flush=True)
     repo = checkout("fork", *FORK)                                   # the server always comes from this fork
     src = repo if kind == "fork" else checkout("upstream", *UPSTREAM)
-    exe = engine(kind, src)
+    exe = engine(kind, src, sm)
     model = download(f"Inkling-2-Mini-Uncensored-{MODEL}.strata")
     tok = WORK / "tokenizer" / MODEL
     if not (tok / "vocab.json").is_file():                            # the server's own converter (HF tokenizer.json -> vocab/merges)
@@ -188,7 +212,7 @@ def main():
     srv_log = open(WORK / "server.log", "w")
     proc = subprocess.Popen([sys.executable, str(repo / "terminal/serve/server.py"), "--engine", "strata", "--config", str(cfg_path),
                              "--port", str(PORT), "--host", "127.0.0.1"], cwd=repo / "terminal",
-                            env=dict(os.environ, STRATA_API_KEY=key, CUDA_VISIBLE_DEVICES="0,1"),
+                            env=dict(os.environ, STRATA_API_KEY=key, CUDA_VISIBLE_DEVICES=",".join(map(str, range(len(cards))))),
                             stdout=srv_log, stderr=subprocess.STDOUT)
     t = time.time()
     wait_ready(proc, key, WORK / "server.log")
