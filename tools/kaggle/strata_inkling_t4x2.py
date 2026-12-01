@@ -4,15 +4,17 @@
 # (or push it with `kaggle kernels push --accelerator NvidiaTeslaT4`). Settings are the constants below, or
 # environment variables of the same name.
 #
-# What it does: builds the engine for the T4 (sm_75), downloads the model from Hugging Face, starts Strata's server
-# on 127.0.0.1:8080, sends one test question, then (TUNNEL=1) opens a Cloudflare quick tunnel and prints its
-# address and the API key, and keeps the server up for KEEP_ALIVE_HOURS.
+# What it does: finds the GPUs (nvidia-smi), builds the engine for their generation (sm_75 on a T4), downloads the
+# model from Hugging Face, starts Strata's server on 127.0.0.1:8080, sends one test question, then (TUNNEL=1) opens a
+# Cloudflare quick tunnel and prints its address and the API key, and keeps the server up for KEEP_ALIVE_HOURS.
 #
-# Which engine (measured on Kaggle 2x T4, 2026-11-30, docs/KAGGLE_T4.md):
-#   SQ-10 / SQ-15 -> this fork's engine, model on GPU 0, global attention K/V on GPU 1 (--kv-gpu 1), DSpark drafter
-#            (SQ-15 leaves 339 experts in system RAM and still decodes 1.4-1.7x faster than the layer split).
-#   SQ-20 -> upstream Strata's engine, layers split over the two cards (--gpus 2 --layer-split auto), so the whole
-#            model sits in VRAM; the fork's layout would leave 1,123 experts in system RAM.
+# Which engine (measured on Kaggle 2x T4, docs/KAGGLE_T4.md; plan() picks it from the GPUs found):
+#   2+ GPUs, SQ-10 / SQ-15 -> this fork's engine: model on GPU 0, global attention K/V and the experts GPU 0 cannot
+#            hold on GPU 1 (--kv-gpu 1, --expert-gpu auto), DSpark drafter. SQ-15 decodes 1.8-2.0x the layer split
+#            at a 1K prompt, 1.06x at 32K.
+#   2+ GPUs, SQ-20 -> upstream Strata's engine, layers split over the two cards (--gpus 2 --layer-split auto); with
+#            1,058 experts on GPU 1 the fork still decodes slower (23 vs 30 tok/s at a 1K prompt, 19 vs 25 at 32K).
+#   1 GPU -> this fork's engine on that card; the experts it cannot hold stay in system RAM.
 import json, os, re, secrets, shutil, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
@@ -32,7 +34,7 @@ TUNNEL = env("TUNNEL", True)                   # Cloudflare quick tunnel (a rand
 KEEP_ALIVE_HOURS = env("KEEP_ALIVE_HOURS", 11.5)
 PORT = 8080
 WORK = Path(env("WORK", "/tmp/strata"))
-FORK = ("https://github.com/RX5950XT/Strata", env("FORK_REV", "5fab809faa13dccd5835246e1e435d8bb008312b"))
+FORK = ("https://github.com/RX5950XT/Strata", env("FORK_REV", "b023cf5428964def2f8fb6caa99e675d46a2da46"))
 UPSTREAM = ("https://github.com/Niko1221/Strata", "8db8753d55850a1e36cf61db19faf8f08fa90f30")   # 0.2.23
 HF_REPO, HF_REV = "RX5950XT/Inkling-2-Mini-Uncensored-Strata", "03f8c823971cf7fe5e22c32ba047bc72bce962ed"
 
