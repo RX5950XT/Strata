@@ -1806,22 +1806,35 @@ __global__ void __launch_bounds__(256) k_ink_gemv_sk(const uint8_t* __restrict__
         const float eff = f16_to_f32(ld16_u(blk)) * ((float)__ldg(blk + 2 + (lane >> 3)) * (1.0f / 255.0f));
         const uint8_t* pl = blk + 6;
         float w[8];
+        if constexpr (FMT == FMT_S5_K) {
+            const uint32_t lo4 = ld32_u(pl + lane * 4);
+            const uint32_t hi1 = (uint32_t)__ldg(pl + 128 + lane);
 #pragma unroll
-        for (int j = 0; j < 8; ++j) {
-            const int idx = lane * 8 + j;
-            float v;
-            if constexpr (FMT == FMT_S5_K) {
-                const uint32_t lo = (__ldg(pl + (idx >> 1)) >> ((idx & 1) * 4)) & 0x0Fu;
-                const uint32_t hi = (__ldg(pl + 128 + (idx >> 3)) >> (idx & 7)) & 1u;
-                v = (float)(lo | (hi << 4)) - HALF;
-            } else if constexpr (FMT == FMT_S6_K) {
-                const uint32_t lo = (__ldg(pl + (idx >> 1)) >> ((idx & 1) * 4)) & 0x0Fu;
-                const uint32_t hi = (__ldg(pl + 128 + (idx >> 2)) >> ((idx & 3) * 2)) & 3u;
-                v = (float)(lo | (hi << 4)) - HALF;
-            } else {
-                v = (float)((int8_t)__ldg(pl + idx));
+            for (int j = 0; j < 8; ++j) {
+                const uint32_t lo = (lo4 >> (j * 4)) & 0x0Fu;
+                const uint32_t hi = (hi1 >> j) & 1u;
+                w[j] = ((float)(lo | (hi << 4)) - HALF) * eff;
             }
-            w[j] = v * eff;
+        } else if constexpr (FMT == FMT_S6_K) {
+            const uint32_t lo4 = ld32_u(pl + lane * 4);
+            const uint32_t hi2 = (uint32_t)ld16_u(pl + 128 + lane * 2);
+#pragma unroll
+            for (int j = 0; j < 8; ++j) {
+                const uint32_t lo = (lo4 >> (j * 4)) & 0x0Fu;
+                const uint32_t hi = (hi2 >> (j * 2)) & 3u;
+                w[j] = ((float)(lo | (hi << 4)) - HALF) * eff;
+            }
+        } else {
+            const uint32_t w0 = ld32_u(pl + lane * 8);
+            const uint32_t w1 = ld32_u(pl + lane * 8 + 4);
+            w[0] = (float)(int8_t)(w0) * eff;
+            w[1] = (float)(int8_t)(w0 >> 8) * eff;
+            w[2] = (float)(int8_t)(w0 >> 16) * eff;
+            w[3] = (float)(int8_t)(w0 >> 24) * eff;
+            w[4] = (float)(int8_t)(w1) * eff;
+            w[5] = (float)(int8_t)(w1 >> 8) * eff;
+            w[6] = (float)(int8_t)(w1 >> 16) * eff;
+            w[7] = (float)(int8_t)(w1 >> 24) * eff;
         }
         const int col = s * 256 + lane * 8;
 #pragma unroll

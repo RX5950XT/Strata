@@ -372,9 +372,9 @@ __global__ void __launch_bounds__(256) k_ink_quant_q8_1(
     const int lane = threadIdx.x & 31;
     const int total = rows * ng;
     if (w >= total) return;
-    const float* xb = x + (size_t)w * 64;
-    const float v0 = xb[2 * lane];
-    const float v1 = xb[2 * lane + 1];
+    const float2* x2 = reinterpret_cast<const float2*>(x + (size_t)w * 64);
+    const float2 vv = x2[lane];
+    const float v0 = vv.x, v1 = vv.y;
     float am = warp_max(fmaxf(fabsf(v0), fabsf(v1)));
     const float d = am * (1.0f / 127.0f);
     const float inv = d > 0.0f ? (127.0f / am) : 0.0f;
@@ -384,8 +384,7 @@ __global__ void __launch_bounds__(256) k_ink_quant_q8_1(
 #pragma unroll
     for (int o = 16; o >= 1; o >>= 1) s += __shfl_xor_sync(0xFFFFFFFFu, s, o);
     InkQ8_1_G64& dst = out[w];
-    dst.qs[2 * lane]     = (int8_t)q0;
-    dst.qs[2 * lane + 1] = (int8_t)q1;
+    reinterpret_cast<uint16_t*>(dst.qs)[lane] = (uint16_t)(((uint32_t)(uint8_t)(int8_t)q0) | (((uint32_t)(uint8_t)(int8_t)q1) << 8));
     if (lane == 0) {
         dst.d = d;
         dst.s = d * (float)s;
@@ -1104,11 +1103,11 @@ __device__ __forceinline__ void sk_gu_fused_4lane(
             const float eg = f16_to_f32(ld16_u(bg)) * ((float)bg[2 + g] * (1.0f / 255.0f));
             const float eu = f16_to_f32(ld16_u(bu)) * ((float)bu[2 + g] * (1.0f / 255.0f));
             const InkQ8_1_G64& xb = x0[s * 4 + g];
-            uint32_t wg[16], wu[16];
-            sk_unpack64_g_to_u32<FMT>(bg + 6, g, wg);
-            sk_unpack64_g_to_u32<FMT>(bu + 6, g, wu);
-            const int32_t ig = dp64_i8_smem(wg, xb);
-            const int32_t iu = dp64_i8_smem(wu, xb);
+            uint32_t w[16];
+            sk_unpack64_g_to_u32<FMT>(bg + 6, g, w);
+            const int32_t ig = dp64_i8_smem(w, xb);
+            sk_unpack64_g_to_u32<FMT>(bu + 6, g, w);
+            const int32_t iu = dp64_i8_smem(w, xb);
             if constexpr (HAS_HALF) {
                 g0 = fmaf(eg, xb.d * (float)ig - HALF * xb.s, g0);
                 u0 = fmaf(eu, xb.d * (float)iu - HALF * xb.s, u0);
@@ -1126,22 +1125,26 @@ __device__ __forceinline__ void sk_gu_fused_4lane(
             const uint8_t* bu = ur + s * SB;
             const float eg = f16_to_f32(ld16_u(bg)) * ((float)bg[2 + g] * (1.0f / 255.0f));
             const float eu = f16_to_f32(ld16_u(bu)) * ((float)bu[2 + g] * (1.0f / 255.0f));
-            uint32_t wg[16], wu[16];
-            sk_unpack64_g_to_u32<FMT>(bg + 6, g, wg);
-            sk_unpack64_g_to_u32<FMT>(bu + 6, g, wu);
+            // Reuse one 16-reg weight buffer for gate then up (cuts 16 live regs/thread, bit-identical)
+            uint32_t w[16];
+            sk_unpack64_g_to_u32<FMT>(bg + 6, g, w);
 #pragma unroll
             for (int m = 0; m < MAX_M; ++m) {
                 if (m < n_e) {
                     const InkQ8_1_G64& xb = xp[m][s * 4 + g];
-                    const int32_t ig = dp64_i8_smem(wg, xb);
-                    const int32_t iu = dp64_i8_smem(wu, xb);
-                    if constexpr (HAS_HALF) {
-                        ag[m] = fmaf(eg, xb.d * (float)ig - HALF * xb.s, ag[m]);
-                        au[m] = fmaf(eu, xb.d * (float)iu - HALF * xb.s, au[m]);
-                    } else {
-                        ag[m] = fmaf(eg, xb.d * (float)ig, ag[m]);
-                        au[m] = fmaf(eu, xb.d * (float)iu, au[m]);
-                    }
+                    const int32_t ig = dp64_i8_smem(w, xb);
+                    if constexpr (HAS_HALF) ag[m] = fmaf(eg, xb.d * (float)ig - HALF * xb.s, ag[m]);
+                    else                    ag[m] = fmaf(eg, xb.d * (float)ig, ag[m]);
+                }
+            }
+            sk_unpack64_g_to_u32<FMT>(bu + 6, g, w);
+#pragma unroll
+            for (int m = 0; m < MAX_M; ++m) {
+                if (m < n_e) {
+                    const InkQ8_1_G64& xb = xp[m][s * 4 + g];
+                    const int32_t iu = dp64_i8_smem(w, xb);
+                    if constexpr (HAS_HALF) au[m] = fmaf(eu, xb.d * (float)iu - HALF * xb.s, au[m]);
+                    else                    au[m] = fmaf(eu, xb.d * (float)iu, au[m]);
                 }
             }
         }
@@ -2531,16 +2534,18 @@ inline void launch_ink_moe_dispatch_only(
     // unpacked every weight tile twice); the SF4/MX8 kernels handle at most 64 rows, so they get a second tile list
     static const bool tr128_off = std::getenv("INK_MOE_TR128_OFF") != nullptr;
     const bool sk_tr128 = !tr128_off && !use_wmma_tc && M >= 1024 && info.has_sk && ink_has_int8_tc();
-    const int base_rows = use_wmma_tc ? ((M <= 128) ? 16 : 64)
-                                      : ((M <= 128 || use_fp16_tc) ? 16 : 64);
-    const int tile_rows = sk_tr128 ? 128 : base_rows;
-    // SF4/MX8 experts on a 128-row-tile layer get their own list of base_rows-row tiles (same sorted pairs)
-    const bool mixed = sk_tr128 && (info.has_sf4 || info.has_mx8);
+    // Separate S_K and SF4/MX8 tile rows so use_fp16_tc on Ampere/Ada does not force S_K into TR=16 when M=256..1023.
+    const int fp_base_rows = use_wmma_tc ? ((M <= 128) ? 16 : 64)
+                                         : ((M <= 128 || use_fp16_tc) ? 16 : 64);
+    const int sk_base_rows = (M <= 128) ? 16 : 64;
+    const int tile_rows = sk_tr128 ? 128 : (info.has_sk ? sk_base_rows : fp_base_rows);
+    // SF4/MX8 experts on a layer with larger S_K tiles get their own list of fp_base_rows tiles (same sorted pairs)
+    const bool mixed = (tile_rows != fp_base_rows) && info.has_sk && (info.has_sf4 || info.has_mx8);
     k_ink_moe_bin<<<1, 128, 0, st>>>(experts, ws.topk_idx, M, tile_rows, ws.tb,
-                                     mixed ? base_rows : 0, ws.tiles2, ws.n_tiles2);
+                                     mixed ? fp_base_rows : 0, ws.tiles2, ws.n_tiles2);
     InkMoeTables tb_f = ws.tb;   // tables for the SF4/MX8 kernels
     if (mixed) { tb_f.tiles = ws.tiles2; tb_f.n_tiles = ws.n_tiles2; }
-    const int rows_f = mixed ? base_rows : tile_rows;
+    const int rows_f = mixed ? fp_base_rows : tile_rows;
 
     const int P = M * kInkTopK;
     const int max_act = std::min(P, kInkExperts);

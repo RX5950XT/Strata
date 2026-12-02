@@ -221,7 +221,7 @@ inline void ink_attention(const InkAttnBufs& b, const InkKvVisitDesc& kv, const 
                           int mode, int M, int slot0, int p0_val, bool is_swa) {
     // fork: the fused prefill kernel computes the relative bias itself, so it needs no rel_table
     static const bool fl_check = std::getenv("INK_PF_FLASH_CHECK") != nullptr;  // debug: compare with the old path
-    if (mode == 0 && M >= 128 &&
+    if (mode == 0 && M >= 17 &&
         ink_pf_flash_launch(b.st, b.sm_cc, b.q, b.r, rel_proj, b.sinks, b.gate, b.out, kv, slot0, p0_val, M,
                             is_swa ? std::max(0, p0_val - kInkSwaWin + 1) : 0, is_swa)) {
         if (!fl_check) return;

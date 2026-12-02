@@ -131,10 +131,25 @@ public:
         const size_t min_kv_bytes = (size_t)40 * max_slots_ * swa_r * ((size_t)strata::ink::kInkKVDim * bpe + sc_per_pos)
                                   + (size_t)strata::ink::kInkVisits * max_slots_ * 3 * strata::ink::kInkSconvCh * 4
                                   + (size_t)8 * max_slots_ * 256 * ((size_t)strata::ink::kInkKVDim * bpe + sc_per_pos);
+        const size_t mb_ws = (size_t)std::max(eff_chunk, (int)strata::ink::kInkMaxTree);
+        // Measured on 5060 Ti (INK_VRAM_LOG=1, chunk=2048): runner act ~469 MiB, moe_ws ~72 MiB, cublas ~27 MiB.
+        const size_t runner_act_ws = mb_ws * 240ull * 1024ull + (128ull << 20);
+        const size_t moe_ws_est = mb_ws * 40ull * 1024ull + (16ull << 20);
+        const bool build_screen = opts.enable_dspark && mf.m.dspark.present;
+        const size_t screen_est = build_screen ? (450ull << 20) : 0ull;
+#ifdef _WIN32
+        // Windows WDDM headroom so spill path stays below the ~14.2 GiB eviction cliff on 16 GiB cards without
+        // over-spilling SQ-15 experts unnecessarily.
+        const size_t wddm_pad = (prop.totalGlobalMem >= (14ull << 30) && prop.totalGlobalMem < (20ull << 30))
+                                    ? (640ull << 20) : (256ull << 20);
+#else
+        const size_t wddm_pad = (192ull << 20);
+#endif
         const size_t ws_pad = (max_slots_ >= 8) ? (1536ull << 20)
-                            : ((prop.totalGlobalMem >= (20ull << 30)) ? (1200ull << 20)
-                             : (prop.totalGlobalMem <= (13ull << 30)) ? (260ull << 20)
-                                                                      : (320ull << 20));
+                            : std::max<size_t>(
+                                  (prop.totalGlobalMem >= (20ull << 30)) ? (1200ull << 20)
+                                : (prop.totalGlobalMem <= (13ull << 30)) ? (260ull << 20) : (320ull << 20),
+                                  runner_act_ws + moe_ws_est + screen_est + wddm_pad);
         // fork: also keep room for what grows with --max-context (global KV, DSpark's global-layer context, the
         // prefill K/V pack and score tile). Without it a long context overcommits VRAM and Windows pages it to
         // system RAM (prompt speed fell from ~1,200 to ~49 tok/s at 58K); with it experts spill to the host instead.
@@ -152,7 +167,6 @@ public:
         const size_t ctx_growth_bytes = (max_slots_ <= 4) ? (kv_remote ? 0 : glob_kv) + dspark_ctx + pf_pack : 0;
 
         // Load .strata v1.1 trunk + experts (100% VRAM or 3x loop-weighted vram_load_order!)
-        const bool build_screen = opts.enable_dspark && mf.m.dspark.present;
         // fork: INK_VRAM_LOG=1 prints free VRAM after each stage (where the memory goes at long contexts)
         static const bool vram_log = std::getenv("INK_VRAM_LOG") != nullptr;
         auto vlog = [&](const char* what) {
@@ -215,6 +229,7 @@ public:
         d_sconv_snap_ = strata::ink::dalloc<float>((size_t)strata::ink::kInkVisits * 3 * strata::ink::kInkSconvCh);
         d_h_sel_      = strata::ink::dalloc<float>((size_t)runner_->max_batch * strata::ink::kInkHidden);
         d_sel_idx_    = strata::ink::dalloc<int32_t>(runner_->max_batch);
+        h_spec_pin_   = strata::ink::halloc_pinned<int32_t>(2 * strata::ink::kInkMaxTree);
         slot_alloc_.assign(max_slots_, false);
         snap_active_.assign(max_slots_, false);
         snap_p0_.assign(max_slots_, 0);
@@ -654,13 +669,13 @@ public:
         // 3. Single CUDA-Graph 48-visit tree verify + exact GPU screened argmax (ZERO 6.4 MB logits D2H!)
         runner_->forward_tree_verify(tr, anchor_pos, 0, true);
         const double t2 = tnow();
-        int32_t target_next[strata::ink::kInkMaxTree] = {};
+        int32_t* target_next = h_spec_pin_;
         runner_->head_argmax_exact(tr.M, target_next);
         const double t3 = tnow();
 
         // 4. Exact greedy tree walk (clamped to min(max_emit, 8))
         const int emit_cap = std::min(max_emit, 8);
-        int32_t path[strata::ink::kInkMaxTree] = {};
+        int32_t* path = h_spec_pin_ + strata::ink::kInkMaxTree;
         int n_emit = 0;
         int cur_node = 0;
         while (n_emit < emit_cap) {
@@ -758,6 +773,7 @@ private:
         if (d_h_sel_)      { cudaFree(d_h_sel_); d_h_sel_ = nullptr; }
         if (d_sel_idx_)    { cudaFree(d_sel_idx_); d_sel_idx_ = nullptr; }
         if (h_logits_pin_) { cudaFreeHost(h_logits_pin_); h_logits_pin_ = nullptr; h_logits_cap_ = 0; }
+        if (h_spec_pin_)   { cudaFreeHost(h_spec_pin_);   h_spec_pin_ = nullptr; }
         for (auto& h : prompt_snap_) if (h.ptr) { cudaFreeHost(h.ptr); h = PromptSnap{}; }
         model_.free_all();
         initialized_ = false;
@@ -780,6 +796,7 @@ private:
     float* d_h_sel_ = nullptr;
     int32_t* d_sel_idx_ = nullptr;
     float* h_logits_pin_ = nullptr;
+    int32_t* h_spec_pin_ = nullptr;
     int h_logits_cap_ = 0;
     std::vector<bool> slot_alloc_;
     std::vector<bool> snap_active_;

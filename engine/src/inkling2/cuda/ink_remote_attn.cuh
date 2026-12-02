@@ -26,8 +26,19 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#elif defined(__x86_64__) || defined(__i386__)
+#include <immintrin.h>
+#endif
 
 namespace strata::ink {
+
+static inline void ra_cpu_pause() {
+#if defined(_MSC_VER) || defined(__x86_64__) || defined(__i386__)
+    _mm_pause();
+#endif
+}
 
 struct InkRaReq { volatile int32_t visit, mode, M, slot0, p0, buf; };
 struct alignas(64) InkRaBell {
@@ -39,35 +50,39 @@ struct alignas(64) InkRaBell {
     volatile int32_t err;
 };
 
-// Byte offsets inside the request buffer, fixed for max_batch tokens (copies use the first M rows of each part).
+// Byte offsets inside the request buffer, compact per (MB, is_tree): gate stays on GPU0 (applied on read-back)
+// and tree-only fields (anc, dep, tk, tv) are omitted from non-tree requests (>55% less PCIe traffic).
 struct InkRaLayout {
-    size_t q = 0, r = 0, sinks = 0, gate = 0, pos = 0, slots = 0, anc = 0, dep = 0, tk = 0, tv = 0, kv = 0, total = 0;
+    size_t q = 0, r = 0, sinks = 0, pos = 0, slots = 0, anc = 0, dep = 0, tk = 0, tv = 0, kv = 0, total = 0;
     int kv_row = 0;  // bytes per token of K+V(+scales) as stored in the cache
-    // compact for exactly MB tokens: one copy moves a whole request
-    void build(int MB, bool fp8) {
+    void build(int MB, bool fp8, bool is_tree) {
         auto a = [](size_t x) { return (x + 255) & ~(size_t)255; };
         kv_row = fp8 ? (2 * kInkKVDim + 2 * kInkKVHeads * 4) : (2 * kInkKVDim * 2);
         size_t o = 0;
         q = o;     o += a((size_t)MB * kInkQDim * 4);
         r = o;     o += a((size_t)MB * kInkHeads * kInkDRel * 4);
         sinks = o; o += a((size_t)MB * kInkHeads * 4);
-        gate = o;  o += a((size_t)MB * kInkQDim * 4);
         pos = o;   o += a((size_t)MB * 4);
         slots = o; o += a((size_t)MB * 4);
-        anc = o;   o += a((size_t)MB * kInkMaxTreeDepth);
-        dep = o;   o += a((size_t)MB);
-        tk = o;    o += a((size_t)MB * kInkKVDim * 4);
-        tv = o;    o += a((size_t)MB * kInkKVDim * 4);
-        kv = o;    o += a((size_t)MB * kv_row);
+        if (is_tree) {
+            anc = o; o += a((size_t)MB * kInkMaxTreeDepth);
+            dep = o; o += a((size_t)MB);
+            tk = o;  o += a((size_t)MB * kInkKVDim * 4);
+            tv = o;  o += a((size_t)MB * kInkKVDim * 4);
+            kv = o;
+        } else {
+            anc = dep = tk = tv = o;
+            kv = o;  o += a((size_t)MB * kv_row);
+        }
         total = o;
     }
 };
 
 // ---- main GPU side ----
-// grid (M), block 256: gather one token's attention inputs into the mapped request buffer
+// grid (M), block 256: gather one token's attention inputs into the mapped request buffer (vectorized 16B WC stores)
 __global__ void __launch_bounds__(256) k_ra_pack(
     uint8_t* __restrict__ req, InkRaLayout L,
-    const float* __restrict__ q, const float* __restrict__ r, const float* __restrict__ sinks, const float* __restrict__ gate,
+    const float* __restrict__ q, const float* __restrict__ r, const float* __restrict__ sinks,
     const int32_t* __restrict__ pos, const int32_t* __restrict__ slots, int slot0,
     const uint8_t* __restrict__ anc, const uint8_t* __restrict__ dep,
     const float* __restrict__ tk, const float* __restrict__ tv,   // tree mode
@@ -75,11 +90,12 @@ __global__ void __launch_bounds__(256) k_ra_pack(
     const int m = blockIdx.x;
     if (m >= M) return;
     const int tid = threadIdx.x;
-    float* dq = reinterpret_cast<float*>(req + L.q) + (size_t)m * kInkQDim;
-    float* dg = reinterpret_cast<float*>(req + L.gate) + (size_t)m * kInkQDim;
-    for (int i = tid; i < kInkQDim; i += 256) { dq[i] = q[(size_t)m * kInkQDim + i]; dg[i] = gate[(size_t)m * kInkQDim + i]; }
-    float* dr = reinterpret_cast<float*>(req + L.r) + (size_t)m * kInkHeads * kInkDRel;
-    for (int i = tid; i < kInkHeads * kInkDRel; i += 256) dr[i] = r[(size_t)m * kInkHeads * kInkDRel + i];
+    float4* dq4 = reinterpret_cast<float4*>(req + L.q) + (size_t)m * (kInkQDim / 4);
+    const float4* sq4 = reinterpret_cast<const float4*>(q + (size_t)m * kInkQDim);
+    for (int i = tid; i < kInkQDim / 4; i += 256) dq4[i] = sq4[i];
+    float4* dr4 = reinterpret_cast<float4*>(req + L.r) + (size_t)m * (kInkHeads * kInkDRel / 4);
+    const float4* sr4 = reinterpret_cast<const float4*>(r + (size_t)m * kInkHeads * kInkDRel);
+    if (tid < kInkHeads * kInkDRel / 4) dr4[tid] = sr4[tid];
     if (tid < kInkHeads) reinterpret_cast<float*>(req + L.sinks)[(size_t)m * kInkHeads + tid] = sinks[(size_t)m * kInkHeads + tid];
     const int sl = (mode == 1 && slots) ? slots[m] : slot0;
     if (tid == 0) {
@@ -89,22 +105,36 @@ __global__ void __launch_bounds__(256) k_ra_pack(
     }
     if (mode == 2) {
         if (tid < kInkMaxTreeDepth) req[L.anc + (size_t)m * kInkMaxTreeDepth + tid] = anc[(size_t)m * kInkMaxTreeDepth + tid];
-        float* dk = reinterpret_cast<float*>(req + L.tk) + (size_t)m * kInkKVDim;
-        float* dv = reinterpret_cast<float*>(req + L.tv) + (size_t)m * kInkKVDim;
-        for (int i = tid; i < kInkKVDim; i += 256) { dk[i] = tk[(size_t)m * kInkKVDim + i]; dv[i] = tv[(size_t)m * kInkKVDim + i]; }
+        float4* dk4 = reinterpret_cast<float4*>(req + L.tk) + (size_t)m * (kInkKVDim / 4);
+        float4* dv4 = reinterpret_cast<float4*>(req + L.tv) + (size_t)m * (kInkKVDim / 4);
+        const float4* stk4 = reinterpret_cast<const float4*>(tk + (size_t)m * kInkKVDim);
+        const float4* stv4 = reinterpret_cast<const float4*>(tv + (size_t)m * kInkKVDim);
+        dk4[tid] = stk4[tid];
+        dv4[tid] = stv4[tid];
     } else {
         // the K/V row this token wrote into the small ring cache (same bytes the full cache would hold)
         const int p_idx = pos[m] % ring.cap_pos;
         const size_t base = ((size_t)sl * ring.cap_pos + p_idx) * kInkKVDim;
         uint8_t* row = req + L.kv + (size_t)m * L.kv_row;
         if (ring.is_fp8) {
-            for (int i = tid; i < kInkKVDim; i += 256) { row[i] = ring.k_f8[base + i]; row[kInkKVDim + i] = ring.v_f8[base + i]; }
+            constexpr int N16 = kInkKVDim / 16;  // 64
+            uint4* dk16 = reinterpret_cast<uint4*>(row);
+            uint4* dv16 = reinterpret_cast<uint4*>(row + kInkKVDim);
+            const uint4* sk16 = reinterpret_cast<const uint4*>(ring.k_f8 + base);
+            const uint4* sv16 = reinterpret_cast<const uint4*>(ring.v_f8 + base);
+            if (tid < N16) dk16[tid] = sk16[tid];
+            else if (tid < 2 * N16) dv16[tid - N16] = sv16[tid - N16];
             float* sc = reinterpret_cast<float*>(row + 2 * kInkKVDim);
             const size_t sidx = ((size_t)sl * ring.cap_pos + p_idx) * kInkKVHeads;
             if (tid < kInkKVHeads) { sc[tid] = ring.k_sc[sidx + tid]; sc[kInkKVHeads + tid] = ring.v_sc[sidx + tid]; }
         } else {
-            __half* h = reinterpret_cast<__half*>(row);
-            for (int i = tid; i < kInkKVDim; i += 256) { h[i] = ring.k_f16[base + i]; h[kInkKVDim + i] = ring.v_f16[base + i]; }
+            constexpr int N16 = (kInkKVDim * 2) / 16;  // 128
+            uint4* dk16 = reinterpret_cast<uint4*>(row);
+            uint4* dv16 = reinterpret_cast<uint4*>(row + kInkKVDim * 2);
+            const uint4* sk16 = reinterpret_cast<const uint4*>(ring.k_f16 + base);
+            const uint4* sv16 = reinterpret_cast<const uint4*>(ring.v_f16 + base);
+            if (tid < N16) dk16[tid] = sk16[tid];
+            else           dv16[tid - N16] = sv16[tid - N16];
         }
     }
     __threadfence_system();
@@ -121,26 +151,40 @@ __global__ void k_ra_ring(InkRaBell* bell, uint32_t* seq_dev, uint32_t* cur_seq,
     __threadfence_system();
 }
 
-// grid (blocks), block 256: wait for the answer (thread 0 of each block spins), then copy it into out [M, 3072]
-__global__ void __launch_bounds__(256) k_ra_wait_copy(const InkRaBell* bell, const uint32_t* cur_seq,
-                                                      const float* __restrict__ ans, float* __restrict__ out, int M) {
-    __shared__ int ok;
-    if (threadIdx.x == 0) {
-        const uint32_t want = *cur_seq;
-        const long long t0 = clock64();
-        int good = 1;
-        while ((int)(bell->ack - want) < 0) {
-            if (clock64() - t0 > 60ll * 3000000000ll) { good = 0; break; }  // ~60 s: never hang the stream forever
-        }
-        __threadfence_system();
-        ok = good;
+// Single-thread wait avoids 64 CTAs saturating PCIe MRd queues while GPU1 DMAs the answer back
+__global__ void k_ra_wait(InkRaBell* bell, const uint32_t* cur_seq) {
+    if (threadIdx.x != 0 || blockIdx.x != 0) return;
+    const uint32_t want = *cur_seq;
+    const long long t0 = clock64();
+    while ((int)(bell->ack - want) < 0) {
+        if (clock64() - t0 > 60ll * 3000000000ll) { bell->err = 1; break; }
+#if __CUDA_ARCH__ >= 700
+        __nanosleep(200);
+#endif
     }
-    __syncthreads();
-    if (!ok) return;
+    __threadfence_system();
+}
+
+// grid (blocks), block 256: read the remote answer from mapped host memory, apply * sigmoid(gate) locally on GPU0
+__global__ void __launch_bounds__(256) k_ra_copy_gate(const InkRaBell* bell,
+                                                      const float* __restrict__ ans, const float* __restrict__ gate,
+                                                      float* __restrict__ out, int M) {
+    if (bell->err) return;
     const size_t n4 = (size_t)M * kInkQDim / 4;
     const float4* src = reinterpret_cast<const float4*>(ans);
+    const float4* g4 = reinterpret_cast<const float4*>(gate);
     float4* dst = reinterpret_cast<float4*>(out);
-    for (size_t i = (size_t)blockIdx.x * 256 + threadIdx.x; i < n4; i += (size_t)gridDim.x * 256) dst[i] = __ldcv(src + i);
+    for (size_t i = (size_t)blockIdx.x * 256 + threadIdx.x; i < n4; i += (size_t)gridDim.x * 256) {
+        float4 v = __ldcv(src + i);
+        if (g4) {
+            const float4 gv = g4[i];
+            v.x *= 1.0f / (1.0f + __expf(-gv.x));
+            v.y *= 1.0f / (1.0f + __expf(-gv.y));
+            v.z *= 1.0f / (1.0f + __expf(-gv.z));
+            v.w *= 1.0f / (1.0f + __expf(-gv.w));
+        }
+        dst[i] = v;
+    }
 }
 
 // ---- second GPU side ----
@@ -164,7 +208,7 @@ __global__ void k_ra_ack(InkRaBell* bell, uint32_t* count) {
     }
 }
 
-// grid (M), block 256: copy each token's K/V row (+scales) into the full cache at its position
+// grid (M), block 256: copy each token's K/V row (+scales) into the full cache at its position (16B vectorized)
 __global__ void __launch_bounds__(256) k_ra_import_kv(const uint8_t* __restrict__ rows, int kv_row,
                                                       const int32_t* __restrict__ pos, const int32_t* __restrict__ slots,
                                                       InkKvVisitDesc kv, int M) {
@@ -175,13 +219,24 @@ __global__ void __launch_bounds__(256) k_ra_import_kv(const uint8_t* __restrict_
     const size_t base = ((size_t)sl * kv.cap_pos + p) * kInkKVDim;
     const uint8_t* row = rows + (size_t)m * kv_row;
     if (kv.is_fp8) {
-        for (int i = tid; i < kInkKVDim; i += 256) { kv.k_f8[base + i] = row[i]; kv.v_f8[base + i] = row[kInkKVDim + i]; }
+        constexpr int N16 = kInkKVDim / 16;  // 64
+        const uint4* sk16 = reinterpret_cast<const uint4*>(row);
+        const uint4* sv16 = reinterpret_cast<const uint4*>(row + kInkKVDim);
+        uint4* dk16 = reinterpret_cast<uint4*>(kv.k_f8 + base);
+        uint4* dv16 = reinterpret_cast<uint4*>(kv.v_f8 + base);
+        if (tid < N16) dk16[tid] = sk16[tid];
+        else if (tid < 2 * N16) dv16[tid - N16] = sv16[tid - N16];
         const float* sc = reinterpret_cast<const float*>(row + 2 * kInkKVDim);
         const size_t sidx = ((size_t)sl * kv.cap_pos + p) * kInkKVHeads;
         if (tid < kInkKVHeads) { kv.k_sc[sidx + tid] = sc[tid]; kv.v_sc[sidx + tid] = sc[kInkKVHeads + tid]; }
     } else {
-        const __half* h = reinterpret_cast<const __half*>(row);
-        for (int i = tid; i < kInkKVDim; i += 256) { kv.k_f16[base + i] = h[i]; kv.v_f16[base + i] = h[kInkKVDim + i]; }
+        constexpr int N16 = (kInkKVDim * 2) / 16;  // 128
+        const uint4* sk16 = reinterpret_cast<const uint4*>(row);
+        const uint4* sv16 = reinterpret_cast<const uint4*>(row + kInkKVDim * 2);
+        uint4* dk16 = reinterpret_cast<uint4*>(kv.k_f16 + base);
+        uint4* dv16 = reinterpret_cast<uint4*>(kv.v_f16 + base);
+        if (tid < N16) dk16[tid] = sk16[tid];
+        else           dv16[tid - N16] = sv16[tid - N16];
     }
 }
 
@@ -204,11 +259,14 @@ struct InkRemoteAttn {
     uint32_t* d_seq = nullptr;         // main GPU: requests posted
     uint32_t* d_cur_seq = nullptr;     // main GPU: [2] number of the last request per buffer
     uint32_t* d1_ack_count = nullptr;  // KV GPU: requests finished
+    int32_t* h_path_pin = nullptr;     // 4-slot pinned ring for async commit()
+    int path_pin_idx = 0;
 
     // KV GPU
     cudaStream_t st1 = nullptr;
     cudaStream_t warm1 = nullptr;          // lowest priority: keep-warm kernels only
     cudaEvent_t warm_done = nullptr;
+    std::chrono::steady_clock::time_point last_warm_check{};
     cublasHandle_t cublas1 = nullptr;
     int sm_cc1 = 0;
     InkKvVisitDesc kv1[kInkVisits]{};     // only global visits have storage
@@ -236,19 +294,23 @@ struct InkRemoteAttn {
         gpu1_bytes += n * sizeof(T);
         return p;
     }
-    InkRaLayout layout(int M) const { InkRaLayout l; l.build(M, fp8); return l; }
+    InkRaLayout layout(int M, bool is_tree) const { InkRaLayout l; l.build(M, fp8, is_tree); return l; }
     static bool check_on() { static const bool on = std::getenv("INK_RA_CHECK") != nullptr; return on; }
 
     // rel_proj_host[ip] = host copy of layer ip rel_logits_proj for global layers, else empty
     void init(int gpu_main_, int gpu_kv_, int slots, int ctx, int mb, int tcap, bool fp8_, const bool* is_swa_visit,
               const std::vector<std::vector<float>>& rel_proj_host) {
         gpu_main = gpu_main_; gpu_kv = gpu_kv_; max_slots = slots; max_ctx = ctx; max_batch = mb; tree_cap = tcap; fp8 = fp8_;
-        L.build(max_batch, fp8);
+        InkRaLayout l_seq, l_tree;
+        l_seq.build(max_batch, fp8, false);
+        l_tree.build(max_batch, fp8, true);
+        L = (l_tree.total >= l_seq.total) ? l_tree : l_seq;
 
         INK_CK(cudaSetDevice(gpu_main));
         INK_CK(cudaHostAlloc(&h_bell, sizeof(InkRaBell), cudaHostAllocMapped | cudaHostAllocPortable));
         std::memset((void*)h_bell, 0, sizeof(InkRaBell));
         INK_CK(cudaHostGetDevicePointer((void**)&d_bell, (void*)h_bell, 0));
+        INK_CK(cudaHostAlloc(&h_path_pin, (size_t)4 * kInkMaxTree * sizeof(int32_t), cudaHostAllocPortable));
         for (int b = 0; b < 2; ++b) {
             INK_CK(cudaHostAlloc(&h_req[b], L.total, cudaHostAllocMapped | cudaHostAllocPortable));
             INK_CK(cudaHostAlloc(&h_ans[b], (size_t)max_batch * kInkQDim * 4, cudaHostAllocMapped | cudaHostAllocPortable));
@@ -327,35 +389,37 @@ struct InkRemoteAttn {
 
     // Main GPU: enqueue (inside or outside graph capture) one remote attention for a global visit, in buffer buf.
     void post(cudaStream_t st, int buf, int visit, int mode, int M, int slot0, int p0,
-              const float* q, const float* r, const float* sinks, const float* gate,
+              const float* q, const float* r, const float* sinks,
               const int32_t* pos, const int32_t* slots, const uint8_t* anc, const uint8_t* dep,
               const float* tk, const float* tv, const InkKvVisitDesc& ring) {
-        const InkRaLayout Lm = layout(M);
-        k_ra_pack<<<M, 256, 0, st>>>(d_req[buf], Lm, q, r, sinks, gate, pos, slots, slot0, anc, dep, tk, tv, ring, mode, M);
+        const InkRaLayout Lm = layout(M, mode == 2);
+        k_ra_pack<<<M, 256, 0, st>>>(d_req[buf], Lm, q, r, sinks, pos, slots, slot0, anc, dep, tk, tv, ring, mode, M);
         k_ra_ring<<<1, 32, 0, st>>>(d_bell, d_seq, d_cur_seq, buf, visit, mode, M, slot0, p0);
     }
-    // Main GPU: wait for the last request posted in buffer buf and copy its answer into out [M, 3072]
-    void wait(cudaStream_t st, int buf, int M, float* out) {
+    // Main GPU: wait for the last request posted in buffer buf and copy its answer * sigmoid(gate) into out [M, 3072]
+    void wait(cudaStream_t st, int buf, int M, const float* gate, float* out) {
         const int nb = std::max(1, std::min(64, (M * kInkQDim / 4 + 255) / 256));
-        k_ra_wait_copy<<<nb, 256, 0, st>>>(d_bell, d_cur_seq + buf, d_ans[buf], out, M);
+        k_ra_wait<<<1, 1, 0, st>>>(d_bell, d_cur_seq + buf);
+        k_ra_copy_gate<<<nb, 256, 0, st>>>(d_bell, d_ans[buf], gate, out, M);
     }
     void post_and_wait(cudaStream_t st, int visit, int mode, int M, int slot0, int p0,
                        const float* q, const float* r, const float* sinks, const float* gate,
                        const int32_t* pos, const int32_t* slots, const uint8_t* anc, const uint8_t* dep,
                        const float* tk, const float* tv, const InkKvVisitDesc& ring, float* out) {
-        post(st, 0, visit, mode, M, slot0, p0, q, r, sinks, gate, pos, slots, anc, dep, tk, tv, ring);
-        wait(st, 0, M, out);
+        post(st, 0, visit, mode, M, slot0, p0, q, r, sinks, pos, slots, anc, dep, tk, tv, ring);
+        wait(st, 0, M, gate, out);
     }
 
-    // KV GPU: commit tree-accepted K/V (host path) for the global visits. Called from the main thread when the
-    // KV GPU is idle (the last request was acked by its final kernel, so its stream has drained).
+    // KV GPU: commit tree-accepted K/V (host path) for the global visits. Enqueued asynchronously on FIFO st1.
     void commit(const int32_t* host_path, int p0, int n, int slot0, void (*launch_fn)(const InkKvVisitDesc*, const float*, const float*,
                 const int32_t*, int, int, int, int, cudaStream_t)) {
         std::lock_guard<std::mutex> lk(gpu1_mu);
+        int32_t* pin = h_path_pin + (size_t)(path_pin_idx++ & 3) * kInkMaxTree;
+        std::memcpy(pin, host_path, (size_t)n * sizeof(int32_t));
         INK_CK(cudaSetDevice(gpu_kv));
-        INK_CK(cudaMemcpyAsync(d1_path, host_path, (size_t)n * 4, cudaMemcpyHostToDevice, st1));
+        INK_CK(cudaMemcpyAsync(d1_path, pin, (size_t)n * 4, cudaMemcpyHostToDevice, st1));
         launch_fn(d1_desc_arr, d1_stage_k, d1_stage_v, d1_path, p0, n, slot0, tree_cap, st1);
-        INK_CK(cudaStreamSynchronize(st1));
+        cudaStreamQuery(st1);  // flush WDDM queue without blocking host thread
         INK_CK(cudaSetDevice(gpu_main));
     }
 
@@ -363,13 +427,19 @@ struct InkRemoteAttn {
         cudaSetDevice(gpu_kv);
         uint32_t seen = 0;
         auto last = std::chrono::steady_clock::now();
+        uint32_t idle_spins = 0;
         while (!stop.load(std::memory_order_relaxed)) {
             if (h_bell->ring == seen) {
-                const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - last).count();
-                if (idle > 50) { std::this_thread::sleep_for(std::chrono::microseconds(50)); continue; }
-                warm();     // still busy (between requests): keep the clocks up
-                continue;   // hot spin while active: every microsecond here is on the critical path
+                ra_cpu_pause();
+                if ((++idle_spins & 255u) == 0) {
+                    const auto now = std::chrono::steady_clock::now();
+                    const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count();
+                    if (idle > 50) { std::this_thread::sleep_for(std::chrono::microseconds(50)); continue; }
+                    warm(now);  // throttled keep-warm while active
+                }
+                continue;
             }
+            idle_spins = 0;
             const uint32_t seq = ++seen;    // serve every request in order (two may be waiting)
             const auto t_ring = std::chrono::steady_clock::now();
             std::atomic_thread_fence(std::memory_order_acquire);
@@ -412,13 +482,13 @@ struct InkRemoteAttn {
 
     // The whole request as stream work on the KV GPU, ending with the ack kernel (no host sync needed).
     void enqueue(int buf, int visit, int mode, int M, int slot0, int p0) {
-        const InkRaLayout Lm = layout(M);
+        const InkRaLayout Lm = layout(M, mode == 2);
         cudaMemcpyAsync(d1_req, h_req[buf], Lm.total, cudaMemcpyHostToDevice, st1);
         InkAttnBufs b = b1;
         b.q = reinterpret_cast<float*>(d1_req + Lm.q);
         b.r = reinterpret_cast<float*>(d1_req + Lm.r);
         b.sinks = reinterpret_cast<float*>(d1_req + Lm.sinks);
-        b.gate = reinterpret_cast<float*>(d1_req + Lm.gate);
+        b.gate = nullptr;  // sigmoid(gate) applied locally on GPU0 in k_ra_copy_gate
         b.pos = reinterpret_cast<int32_t*>(d1_req + Lm.pos);
         b.slots = reinterpret_cast<int32_t*>(d1_req + Lm.slots);
         b.anc = d1_req + Lm.anc;
@@ -449,8 +519,10 @@ struct InkRemoteAttn {
         k_ra_ack<<<1, 32, 0, st1>>>(d1_bell, d1_ack_count);
     }
 
-    // 1 ms keep-warm kernel, relaunched once the previous one has finished
-    void warm() {
+    // 1 ms keep-warm kernel, throttled so we do not hammer cudaEventQuery millions of times/sec
+    void warm(std::chrono::steady_clock::time_point now) {
+        if (std::chrono::duration_cast<std::chrono::microseconds>(now - last_warm_check).count() < 500) return;
+        last_warm_check = now;
         const cudaError_t w = cudaEventQuery(warm_done);
         if (w == cudaSuccess) {
             k_ra_keep_warm<<<1, 1, 0, warm1>>>(1000000ull);
@@ -494,6 +566,7 @@ struct InkRemoteAttn {
         cudaSetDevice(gpu_main);
         cudaFree(d_seq); cudaFree(d_cur_seq);
         cudaFreeHost((void*)h_bell);
+        if (h_path_pin) { cudaFreeHost(h_path_pin); h_path_pin = nullptr; }
         for (int b = 0; b < 2; ++b) { cudaFreeHost(h_req[b]); cudaFreeHost(h_ans[b]); }
         h_bell = nullptr;
     }
