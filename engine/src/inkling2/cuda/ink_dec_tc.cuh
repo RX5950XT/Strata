@@ -25,17 +25,35 @@ template <int T, bool FP8, bool DRAFT>
 __global__ void __launch_bounds__(32 * T) k_ink_flash_dec_tc(
     const float* __restrict__ q, const float* __restrict__ rel_table, const float* __restrict__ sinks,
     InkKvVisitDesc kv, int slot0, const int32_t* __restrict__ q_pos, int tree,
-    float* __restrict__ part_m, float* __restrict__ part_l, float* __restrict__ part_o, int M, int nsp) {
+    float* __restrict__ part_m, float* __restrict__ part_l, float* __restrict__ part_o, int M, int nsp,
+    int swa_win = kInkSwaWin) {
     constexpr float kLog2e = 1.4426950408889634f;
     const int sp = blockIdx.x, kh = blockIdx.y;
     const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
     const int g = lane >> 2, t = lane & 3;
     const int kc = (DRAFT || tree) ? q_pos[0] : q_pos[M - 1] + 1;
-    // fork: a sliding-window visit reads only the last kInkSwaWin keys before its first query, from its ring
-    const bool swa = !DRAFT && kv.is_swa;
-    const int k_lo = swa ? max(0, q_pos[0] - kInkSwaWin + 1) : 0;
+    // fork: a sliding-window visit (including DSpark SWA layers) reads only the last swa_win keys from its ring
+    const bool swa = kv.is_swa;
+    const int k_lo = swa ? max(0, q_pos[0] - swa_win + 1) : 0;
     const int per_sp = (((kc - k_lo + nsp - 1) / nsp) + 15) & ~15;
     const int s_beg = k_lo + sp * per_sp, s_end = min(kc, s_beg + per_sp);
+
+    // Empty split with no sink: skip loading Q and zero-writing part_o (mq_merge skips part_l == 0)
+    if (s_beg >= s_end && (DRAFT || sp > 0)) {
+        if (t == 0) {
+#pragma unroll
+            for (int i = 0; i < 2; ++i) {
+                const int R = warp * 16 + g + 8 * i;
+                if (R < 3 * M) {
+                    const int rr = R / M, mm = R % M;
+                    const size_t idx = ((size_t)mm * kInkHeads + (3 * kh + rr)) * kInkMqSplits + sp;
+                    part_m[idx] = -1e30f * 0.6931471805599453f;
+                    part_l[idx] = 0.0f;
+                }
+            }
+        }
+        return;
+    }
 
     // this thread's two rows (g and g + 8 of the warp's tile)
     int qp[2], hrow[2], mrow[2];
@@ -331,32 +349,33 @@ __global__ void __launch_bounds__(96) k_dspark_tc_tail(
     reinterpret_cast<float4*>(part_o + idx * kInkHeadDim)[lane] = acc;
 }
 
-// DSpark draft attention of a global layer: ctx keys [0, *apos) (FP16, not a ring) + the B draft keys -> out [B, 24, 128].
-// Partials need [B, 24, kInkMqSplits(, 128)] floats. Same result as k_dspark_block_attn up to FP16 rounding of q and p.
+// DSpark draft attention (global OR SWA ring): ctx keys [c0, *apos) (FP16) + the B draft keys -> out [B, 24, 128].
+// Partials need [B, 24, kInkMqSplits(, 128)] floats. Eliminates 24x redundant KV reads on DSpark SWA layers 0 & 2!
 inline void ink_dspark_attn_tc(cudaStream_t st, const float* q, const float* kd, const float* vd,
                                const __half* ctx_k, const __half* ctx_v, int cap, const int32_t* apos, int B,
-                               float* pm, float* pl, float* po, float* out) {
+                               float* pm, float* pl, float* po, float* out,
+                               bool is_swa = false, int swa_win = kInkSwaWin) {
     InkKvVisitDesc kv{};
     kv.k_f16 = const_cast<__half*>(ctx_k);
     kv.v_f16 = const_cast<__half*>(ctx_v);
     kv.cap_pos = cap;
-    kv.is_swa = false;
+    kv.is_swa = is_swa;
     kv.is_fp8 = false;
-    const int nsp = kInkMqSplits;
+    const int nsp = is_swa ? 16 : kInkMqSplits;
     const dim3 grid(nsp - 1, kInkKVHeads);
     const int T = (3 * B + 15) / 16;
-    if (T == 1)      k_ink_flash_dec_tc<1, false, true><<<grid, 32, 0, st>>>(q, nullptr, nullptr, kv, 0, apos, 0, pm, pl, po, B, nsp - 1);
-    else if (T == 2) k_ink_flash_dec_tc<2, false, true><<<grid, 64, 0, st>>>(q, nullptr, nullptr, kv, 0, apos, 0, pm, pl, po, B, nsp - 1);
-    else             k_ink_flash_dec_tc<3, false, true><<<grid, 96, 0, st>>>(q, nullptr, nullptr, kv, 0, apos, 0, pm, pl, po, B, nsp - 1);
+    if (T == 1)      k_ink_flash_dec_tc<1, false, true><<<grid, 32, 0, st>>>(q, nullptr, nullptr, kv, 0, apos, 0, pm, pl, po, B, nsp - 1, swa_win);
+    else if (T == 2) k_ink_flash_dec_tc<2, false, true><<<grid, 64, 0, st>>>(q, nullptr, nullptr, kv, 0, apos, 0, pm, pl, po, B, nsp - 1, swa_win);
+    else             k_ink_flash_dec_tc<3, false, true><<<grid, 96, 0, st>>>(q, nullptr, nullptr, kv, 0, apos, 0, pm, pl, po, B, nsp - 1, swa_win);
     k_dspark_tc_tail<<<dim3(B, kInkKVHeads), 96, 0, st>>>(q, kd, vd, pm, pl, po, B, nsp - 1);
     k_ink_flash_mq_merge<<<dim3(kInkHeads, B), 128, 0, st>>>(pm, pl, po, nullptr, out, B, nsp);
 }
 
-// true when the tensor-core path applies (sm_80+, FP8 KV, <= 16 queries); INK_DEC_TC_OFF=1 keeps k_ink_flash_dec16
+// true when the tensor-core path applies (sm_80+, FP8 or FP16 KV, <= 16 queries); INK_DEC_TC_OFF=1 keeps k_ink_flash_dec16
 inline bool ink_dec_tc_ok(int sm_cc, const InkKvVisitDesc& kv, int M) {
     static const bool off = std::getenv("INK_DEC_TC_OFF") != nullptr;
     static const bool swa_off = std::getenv("INK_DEC_TC_SWA_OFF") != nullptr;   // fork: A/B for sliding-window visits
-    return !off && sm_cc >= 80 && kv.is_fp8 && (!kv.is_swa || !swa_off) && M >= 1 && M <= 16;
+    return !off && sm_cc >= 80 && (!kv.is_swa || !swa_off) && M >= 1 && M <= 16;
 }
 
 // nsp = total partial slots the merge reads; tree mode uses the last one for the tree keys
@@ -367,9 +386,15 @@ inline void ink_dec_tc_launch(cudaStream_t st, const float* q, const float* rel_
     const int nsp_tc = tree ? nsp - 1 : nsp;
     const int T = (3 * M + 15) / 16;
     const dim3 grid(nsp_tc, kInkKVHeads);
-    if (T == 1)      k_ink_flash_dec_tc<1, true, false><<<grid, 32, 0, st>>>(q, rel_table, sinks, kv, slot0, q_pos, tree ? 1 : 0, pm, pl, po, M, nsp_tc);
-    else if (T == 2) k_ink_flash_dec_tc<2, true, false><<<grid, 64, 0, st>>>(q, rel_table, sinks, kv, slot0, q_pos, tree ? 1 : 0, pm, pl, po, M, nsp_tc);
-    else             k_ink_flash_dec_tc<3, true, false><<<grid, 96, 0, st>>>(q, rel_table, sinks, kv, slot0, q_pos, tree ? 1 : 0, pm, pl, po, M, nsp_tc);
+    if (kv.is_fp8) {
+        if (T == 1)      k_ink_flash_dec_tc<1, true, false><<<grid, 32, 0, st>>>(q, rel_table, sinks, kv, slot0, q_pos, tree ? 1 : 0, pm, pl, po, M, nsp_tc);
+        else if (T == 2) k_ink_flash_dec_tc<2, true, false><<<grid, 64, 0, st>>>(q, rel_table, sinks, kv, slot0, q_pos, tree ? 1 : 0, pm, pl, po, M, nsp_tc);
+        else             k_ink_flash_dec_tc<3, true, false><<<grid, 96, 0, st>>>(q, rel_table, sinks, kv, slot0, q_pos, tree ? 1 : 0, pm, pl, po, M, nsp_tc);
+    } else {
+        if (T == 1)      k_ink_flash_dec_tc<1, false, false><<<grid, 32, 0, st>>>(q, rel_table, sinks, kv, slot0, q_pos, tree ? 1 : 0, pm, pl, po, M, nsp_tc);
+        else if (T == 2) k_ink_flash_dec_tc<2, false, false><<<grid, 64, 0, st>>>(q, rel_table, sinks, kv, slot0, q_pos, tree ? 1 : 0, pm, pl, po, M, nsp_tc);
+        else             k_ink_flash_dec_tc<3, false, false><<<grid, 96, 0, st>>>(q, rel_table, sinks, kv, slot0, q_pos, tree ? 1 : 0, pm, pl, po, M, nsp_tc);
+    }
     if (tree)
         k_ink_flash_tree_tail<<<dim3(M, kInkKVHeads), 96, 0, st>>>(q, rel_table, q_pos, tree_k, tree_v, tree_anc, pm, pl, po, M, nsp - 1);
 }

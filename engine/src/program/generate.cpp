@@ -15602,11 +15602,12 @@ int main(int argc, char** argv) {
                              cudaGetErrorString(cudaGetLastError()));
                 return false;
             }
-            if (!swaps.empty()) cudaEventRecord(adapt_ev, adapt_stream);
-            // #2188: hand the copies and their landing signals to the GPU now.  WDDM batches a stream's work until a
-            // driver call flushes it, and the verify window only spins on the pinned int (Linux submits at once: no-op)
-            if (aov && agate.hland != nullptr && !swaps.empty()) (void) cudaStreamQuery(adapt_stream);
-            if (second_gpu) expert_gpu.adapt(drive.d.usage, host_res, pending, o.adapt_swaps);
+            if (!swaps.empty()) {
+                cudaEventRecord(adapt_ev, adapt_stream);
+                // Flush WDDM immediately so adaptive swap DMAs run during commit/draft instead of stalling the next verify window
+                (void) cudaStreamQuery(adapt_stream);
+            }
+            if (second_gpu) expert_gpu.adapt(usage_snap, host_res, pending, o.adapt_swaps);
             (void) main_live;
             for (auto& st : stages)
                 if (st->adapt_live) {
@@ -24919,8 +24920,11 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "strata generate: an adaptive refill failed\n");
                 return false;
             }
-            if (!swaps.empty()) cudaEventRecord(adapt_ev, adapt_stream);
-            if (second_gpu) expert_gpu.adapt(drive.d.usage, host_res, pending, o.adapt_swaps);
+            if (!swaps.empty()) {
+                cudaEventRecord(adapt_ev, adapt_stream);
+                (void) cudaStreamQuery(adapt_stream);
+            }
+            if (second_gpu) expert_gpu.adapt(usage_snap, host_res, pending, o.adapt_swaps);
             if (trace_adapt)
                 std::fprintf(stderr, "strata: ADAPT round=%lld swapped %zu of %d slots, usage decayed\n",
                              (long long) adapt_rounds, swaps.size(), o.adapt_swaps);

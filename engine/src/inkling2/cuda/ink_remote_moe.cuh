@@ -22,8 +22,19 @@
 #include <cstring>
 #include <thread>
 #include <vector>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#elif defined(__x86_64__) || defined(__i386__)
+#include <immintrin.h>
+#endif
 
 namespace strata::ink {
+
+static inline void rm_cpu_pause() {
+#if defined(_MSC_VER) || defined(__x86_64__) || defined(__i386__)
+    _mm_pause();
+#endif
+}
 
 constexpr uint16_t kInkTierRemote = 3;   // InkExpertDev::tier on the main GPU: computed on the expert GPU
 
@@ -62,22 +73,30 @@ __global__ void k_rm_ring(InkRmBell* bell, uint32_t* seq_dev, uint32_t* cur_seq,
     __threadfence_system();
 }
 
-// grid (M), block 256: wait for the answer, then put each token's remote sum into its first remote slot of y_pair
-__global__ void __launch_bounds__(256) k_rm_wait_merge(const InkRmBell* bell, const uint32_t* cur_seq,
-                                                       const float* __restrict__ ans, const InkExpertDev* __restrict__ experts,
-                                                       const int32_t* __restrict__ idx, float* __restrict__ y_pair, int M) {
-    __shared__ int ok, first;
+// Single-thread wait avoids up to 2,048 CTAs hammering PCIe MRd queues during prefill/decode
+__global__ void k_rm_wait(InkRmBell* bell, const uint32_t* cur_seq) {
+    if (threadIdx.x != 0 || blockIdx.x != 0) return;
+    const uint32_t want = *cur_seq;
+    const long long t0 = clock64();
+    while ((int)(bell->ack - want) < 0) {
+        if (clock64() - t0 > 60ll * 3000000000ll) { bell->err = 1; break; }
+#if __CUDA_ARCH__ >= 700
+        __nanosleep(200);
+#endif
+    }
+    __threadfence_system();
+}
+
+// grid (M), block 256: put each token's remote sum into its first remote slot of y_pair
+__global__ void __launch_bounds__(256) k_rm_merge(const InkRmBell* bell,
+                                                  const float* __restrict__ ans, const InkExpertDev* __restrict__ experts,
+                                                  const int32_t* __restrict__ idx, float* __restrict__ y_pair, int M) {
+    if (bell->err) return;
+    __shared__ int first;
     __shared__ uint8_t remote[kInkTopK];
     const int m = blockIdx.x;
+    if (m >= M) return;
     if (threadIdx.x == 0) {
-        const uint32_t want = *cur_seq;
-        const long long t0 = clock64();
-        int good = 1;
-        while ((int)(bell->ack - want) < 0) {
-            if (clock64() - t0 > 60ll * 3000000000ll) { good = 0; break; }   // ~60 s: never hang the stream forever
-        }
-        __threadfence_system();
-        ok = good;
         first = -1;
         for (int k = 0; k < kInkTopK; ++k) {
             remote[k] = experts[idx[m * kInkTopK + k]].tier == kInkTierRemote;
@@ -85,7 +104,7 @@ __global__ void __launch_bounds__(256) k_rm_wait_merge(const InkRmBell* bell, co
         }
     }
     __syncthreads();
-    if (!ok || m >= M || first < 0) return;
+    if (first < 0) return;
     const float4* src = reinterpret_cast<const float4*>(ans + (size_t)m * kInkHidden);
     for (int k = first; k < kInkTopK; ++k) {
         if (!remote[k]) continue;
@@ -161,9 +180,14 @@ struct InkRemoteMoe {
     uint32_t* d_seq = nullptr;        // main GPU: requests posted
     uint32_t* d_cur_seq = nullptr;    // main GPU: number of the last request
 
+    // main GPU side-stream for overlapping prefill k_rm_pack + k_rm_ring with local MoE
+    cudaStream_t post_st = nullptr;
+    cudaEvent_t post_ev = nullptr;
+
     // expert GPU
     cudaStream_t st1 = nullptr, warm1 = nullptr;
     cudaEvent_t warm_done = nullptr;
+    std::chrono::steady_clock::time_point last_warm_check{};
     InkMoeWorkspace ws1;
     float* d1_x = nullptr;
     float* d1_out = nullptr;
@@ -191,6 +215,8 @@ struct InkRemoteMoe {
         INK_CK(cudaHostGetDevicePointer((void**)&d_ans, h_ans, 0));
         INK_CK(cudaMalloc(&d_seq, 4)); INK_CK(cudaMemset(d_seq, 0, 4));
         INK_CK(cudaMalloc(&d_cur_seq, 4)); INK_CK(cudaMemset(d_cur_seq, 0, 4));
+        INK_CK(cudaStreamCreateWithFlags(&post_st, cudaStreamNonBlocking));
+        INK_CK(cudaEventCreateWithFlags(&post_ev, cudaEventDisableTiming));
 
         INK_CK(cudaSetDevice(gpu_x));
         INK_CK(cudaHostGetDevicePointer((void**)&d1_bell, (void*)h_bell, 0));
@@ -210,14 +236,24 @@ struct InkRemoteMoe {
         worker = std::thread([this]() { serve(); });
     }
 
-    // Main GPU, after the router: send this visit's tokens to the expert GPU (graph-capturable).
+    // Main GPU, after the router: send this visit's tokens to the expert GPU (graph-capturable for M <= 32;
+    // for eager prefill M > 32, pack+ring runs on post_st in parallel with local MoE on st!).
     void post(cudaStream_t st, int layer, int M, const float* x, const int32_t* topk_idx, const float* topk_w, bool exact) {
+        if (M > 32 && post_st) {
+            cudaEventRecord(post_ev, st);
+            cudaStreamWaitEvent(post_st, post_ev, 0);
+            k_rm_pack<<<M, 256, 0, post_st>>>(d_x, d_idx, d_w, x, topk_idx, topk_w, M);
+            k_rm_ring<<<1, 32, 0, post_st>>>(d_bell, d_seq, d_cur_seq, layer, M, exact ? 1 : 0);
+            cudaStreamQuery(post_st);
+            return;
+        }
         k_rm_pack<<<M, 256, 0, st>>>(d_x, d_idx, d_w, x, topk_idx, topk_w, M);
         k_rm_ring<<<1, 32, 0, st>>>(d_bell, d_seq, d_cur_seq, layer, M, exact ? 1 : 0);
     }
     // Main GPU, after its own experts: merge the answer into y_pair (graph-capturable).
     void wait_merge(cudaStream_t st, int M, const InkExpertDev* experts_main, const int32_t* topk_idx, float* y_pair) {
-        k_rm_wait_merge<<<M, 256, 0, st>>>(d_bell, d_cur_seq, d_ans, experts_main, topk_idx, y_pair, M);
+        k_rm_wait<<<1, 1, 0, st>>>(d_bell, d_cur_seq);
+        k_rm_merge<<<M, 256, 0, st>>>(d_bell, d_ans, experts_main, topk_idx, y_pair, M);
     }
 
     void enqueue(int layer, int M, bool exact) {
@@ -254,7 +290,9 @@ struct InkRemoteMoe {
         return cudaGraphLaunch(ex, st1) == cudaSuccess;
     }
 
-    void warm() {   // keep the expert GPU at working clocks between requests (see ink_remote_attn.cuh)
+    void warm(std::chrono::steady_clock::time_point now) {   // throttled keep-warm (avoid hammering cudaEventQuery)
+        if (std::chrono::duration_cast<std::chrono::microseconds>(now - last_warm_check).count() < 500) return;
+        last_warm_check = now;
         const cudaError_t w = cudaEventQuery(warm_done);
         if (w == cudaSuccess) {
             k_rm_keep_warm<<<1, 1, 0, warm1>>>(1000000ull);
@@ -269,13 +307,19 @@ struct InkRemoteMoe {
         cudaSetDevice(gpu_x);
         uint32_t seen = 0;
         auto last = std::chrono::steady_clock::now();
+        uint32_t idle_spins = 0;
         while (!stop.load(std::memory_order_relaxed)) {
             if (h_bell->ring == seen) {
-                const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - last).count();
-                if (idle > 50) { std::this_thread::sleep_for(std::chrono::microseconds(50)); continue; }
-                warm();
+                rm_cpu_pause();
+                if ((++idle_spins & 255u) == 0) {
+                    const auto now = std::chrono::steady_clock::now();
+                    const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count();
+                    if (idle > 50) { std::this_thread::sleep_for(std::chrono::microseconds(50)); continue; }
+                    warm(now);
+                }
                 continue;
             }
+            idle_spins = 0;
             const uint32_t seq = ++seen;   // the main GPU waits for each answer before it posts the next request
             std::atomic_thread_fence(std::memory_order_acquire);
             const int layer = h_bell->layer, M = h_bell->M;
@@ -307,6 +351,8 @@ struct InkRemoteMoe {
         if (warm1) { cudaStreamSynchronize(warm1); cudaStreamDestroy(warm1); }
         if (warm_done) cudaEventDestroy(warm_done);
         cudaSetDevice(gpu_main);
+        if (post_st) { cudaStreamSynchronize(post_st); cudaStreamDestroy(post_st); post_st = nullptr; }
+        if (post_ev) { cudaEventDestroy(post_ev); post_ev = nullptr; }
         cudaFree(d_seq); cudaFree(d_cur_seq);
         cudaFreeHost((void*)h_bell);
         cudaFreeHost(h_x); cudaFreeHost(h_idx); cudaFreeHost(h_w); cudaFreeHost(h_ans);

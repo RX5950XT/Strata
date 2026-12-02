@@ -1,3 +1,13 @@
+# 全引擎推論加速全面優化（12/02，已併進 main 並 push，分支已刪）
+
+- [x] **Inkling 引擎**（`engine/src/inkling2/cuda/`）：FP16 KV Tensor Core 解碼＋DSpark SWA Tensor Core＋`rnn_proj` 權重拆解（55→12.6 MB）、`RemoteAttn` 省去非樹欄位與 `gate` PCIe 傳輸、64/2048-CTA 門鈴拆成 1-CTA 等待、`d_ctrl_cat` 寫入前置＋17 次 D2D 改指標交換、`MT=12/16` unembed、`ink_hybrid.cuh` AVX2 雙列共享輸入與 F16C/cache-line 對齊、`ws_pad` 校準。
+- [x] **主引擎**（`engine/src/`）：`iq_avx2_rows.inl` 多累加器＋gate/up 雙列共享輸入、`iq_avx2.cpp` LUT scale、`q2_avx2.cpp` AVX2 打包、`pool.cpp` `wstate_` 64B 對齊＋mode 7 支援 Q2_0（消 48 道屏障與單核量化）、`expert_gpu.cpp` 拿掉 `warm()`／`_mm_pause()`／壓縮 D2H／依命中數排程、`generate.cpp` WDDM flush＋修 `usage_snap`、`router_top10.cu` CUDA 啟用 bit-exact fast kernel、`mtp.cpp` 去重複量化、`qsa_select.cu` 提出不變載入。
+- [x] **Python Server**（`terminal/serve/server.py`）：`_slot_agree`／`_slot_prefix` 零複製、`TCP_NODELAY`、`json.dumps` 移出 `status_lock`；260 項相關 pytest 全過。
+- [x] **雙卡重測（12/02 下午，背景清空：AxonDeck 吃 5060 Ti 54%、其他 agent 吃 CPU 都先暫停）**：上午那批數字作廢（測時 5060 Ti 被占用，4K 只量到 801 ppts／54 tok/s，實際約 2,800／103）。`--bench` 新舊 ABBA 交錯各 2 次。Inkling SQ-10 雙卡 200K 設定（`--kv fp8 --kv-gpu 1 --chunk 2048`，生成 128）：讀 prompt 4K/64K/128K/200K 2,781→2,838、2,706→2,765、2,415→2,470、1,916→1,955（+2%）；解碼 104.4→103.0、54.4→53.9、99.1→98.1、42.2→42.3（持平）。SC117 雙卡（設定檔參數、合成 token）：讀 prompt 64K/128K/200K 1,297／1,259／1,210 新舊相同；解碼 61.9→63.1、61.5→63.8、62.0→62.9 tok/s。
+- [x] **修 Inkling 長文解碼變慢**：`ink_dec_tc.cuh` 把讀 V 挪到 QKᵀ 之後，K、V 不能一起讀，長文解碼慢 4–6%（200K 42.2→39.5）。已改回同時讀，`--selfcheck` 過，engine-local 已換修正版。
+- [x] **部署與線上驗證**：舊版備份為 `*-pre-perf.exe`，新版已部署到 `engine-local/`；8080 埠 SQ-10 伺服器已重啟並經 `/v1/chat/completions` 實答通過。
+- [ ] 未做：HIP／SYCL／Metal 未編譯。
+
 # Inkling CPU 算主記憶體專家提速（12/02，已併進 main 並 push，分支已刪）
 
 - [x] 參考 openset-llm（純 CPU 引擎）：`ink_hybrid.cuh` 專家的列分給全部執行緒、S2_K／S3_K 暫存器內解碼（改重排輸入，不動權重）、MX8 向量轉換。輸出雜湊每種設定都和舊版相同；`--selfcheck` 過。
@@ -72,16 +82,3 @@
 - [x] NVIDIA A/B 測速（tools/strata_bench.py，iq3_xxs dual config，old/new 交替 2 輪，各 3 runs 中位數）：decode 34.6/28.6 vs 31.1/31.5、4K prompt 1090/1068 vs 1077/1083、16K 1381/1370 vs 1370/1366 tok/s——落在雜訊內，符合 SASS 相同的預期。
 
 Review：prefill `moe_fused_iq.cu` 的同類修改與 `v_perm` 廣播在 gfx1100/gfx1201 無效果，已撤回。WSL 已安裝 ROCm 7.2.4 編譯器（hipcc、rocm-llvm、hip-dev）供 HIP 編譯檢查。
-
-# CPU／RAM 瓶頸實測（10/14）
-
-- [x] SC117 orca 解碼瓶頸主要在 CPU 處理（gate/up 最大），RAM 供料次之；PBO 全程開著。紀錄在 bench/results/2026-10-14-local-5700x-cpu-ram/。
-
-# 解碼速度還能擠多少（0.2.11）
-
-- [x] 量解碼時間分布：CPU 專家約 41%，等 GPU 約 36%，預測模型約 7%，調整約 5%。
-- [x] 交錯測 8 種設定，淘汰 `--spec-min-p`、`STRATA_ROUTE_TAIL_SKIP=6`。
-- [x] 關遊戲後補跑，再用交錯順序確認，加測 190K prompt。
-- [x] 設定檔改 `--kv-grow`、`--vram-reserve-mib 1036`，實跑確認能啟動並回答。
-
-Review：數字在 docs/DUAL-GPU.md「讓主卡別塞太滿」。開遊戲那幾批不算數。沒有重測單卡，也沒有長時間穩定性測試。

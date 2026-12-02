@@ -53,6 +53,9 @@ struct InkHostExpertMeta {
 namespace host_eval {
 
 inline float f16_to_f32_h(uint16_t h) noexcept {
+#if defined(INK_HOST_AVX2)
+    return _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128((int)h)));
+#else
     const uint32_t s = (uint32_t)(h & 0x8000u) << 16;
     const uint32_t e = (h >> 10) & 0x1Fu;
     const uint32_t m = h & 0x03FFu;
@@ -72,6 +75,7 @@ inline float f16_to_f32_h(uint16_t h) noexcept {
     float out;
     std::memcpy(&out, &f, 4);
     return out;
+#endif
 }
 
 inline const float* e4m3_lut_h() noexcept {
@@ -103,6 +107,18 @@ inline const float* ue8m0_lut_h() noexcept {
                 std::memcpy(&t[e], &u, 4);
             }
         }
+        init = true;
+    }
+    return t;
+}
+
+// ue8m0[e] * 256.0f (pure exponent +8, exact): removes inner-loop *256.0f per 8 weights in dot_mx8
+inline const float* ue8m0_x256_lut_h() noexcept {
+    static float t[256];
+    static bool init = false;
+    if (!init) {
+        const float* base = ue8m0_lut_h();
+        for (int e = 0; e < 256; ++e) t[e] = (e < 247) ? (base[e] * 256.0f) : base[e];
         init = true;
     }
     return t;
@@ -252,8 +268,121 @@ inline float dot_mx8_row_h(const uint8_t* w, const uint8_t* sc, const float* x, 
 #endif
 }
 
+inline void dot_sf4_pair_h(const uint8_t* p0, const uint8_t* sc0, const uint8_t* p1, const uint8_t* sc1,
+                           float w_outer, const float* x, int cols, float& out0, float& out1) noexcept {
+#if defined(INK_HOST_AVX2)
+    const float* e4 = e4m3_lut_h();
+    const int nb = cols >> 4;
+    const __m128i lut2x  = _mm_setr_epi8(0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12);
+    const __m128i mask0f = _mm_set1_epi8(0x0F);
+    __m256 vsum0 = _mm256_setzero_ps();
+    __m256 vsum1 = _mm256_setzero_ps();
+    for (int b = 0; b < nb; ++b) {
+        if (b + 16 < nb) {
+            _mm_prefetch(reinterpret_cast<const char*>(p0 + (b + 16) * 8), _MM_HINT_T0);
+            _mm_prefetch(reinterpret_cast<const char*>(p1 + (b + 16) * 8), _MM_HINT_T0);
+        }
+        const float* xb = x + b * 16;
+        const __m256 x0 = _mm256_loadu_ps(xb);
+        const __m256 x1 = _mm256_loadu_ps(xb + 8);
+
+        const __m128i r0 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(p0 + b * 8));
+        const __m128i w8_0 = _mm_shuffle_epi8(lut2x, _mm_unpacklo_epi8(_mm_and_si128(r0, mask0f), _mm_and_si128(_mm_srli_epi16(r0, 4), mask0f)));
+        const __m256 prod0 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(w8_0)), x0,
+                                             _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(w8_0, 8))), x1));
+        vsum0 = _mm256_fmadd_ps(prod0, _mm256_set1_ps(e4[sc0[b]]), vsum0);
+
+        const __m128i r1 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(p1 + b * 8));
+        const __m128i w8_1 = _mm_shuffle_epi8(lut2x, _mm_unpacklo_epi8(_mm_and_si128(r1, mask0f), _mm_and_si128(_mm_srli_epi16(r1, 4), mask0f)));
+        const __m256 prod1 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(w8_1)), x0,
+                                             _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(w8_1, 8))), x1));
+        vsum1 = _mm256_fmadd_ps(prod1, _mm256_set1_ps(e4[sc1[b]]), vsum1);
+    }
+    const float w_half = 0.5f * w_outer;
+    out0 = avx2_hsum_ps(vsum0) * w_half;
+    out1 = avx2_hsum_ps(vsum1) * w_half;
+#else
+    out0 = dot_sf4_row_h(p0, sc0, w_outer, x, cols);
+    out1 = dot_sf4_row_h(p1, sc1, w_outer, x, cols);
+#endif
+}
+
+inline void dot_mx8_pair_h(const uint8_t* w0, const uint8_t* sc0, const uint8_t* w1, const uint8_t* sc1,
+                           const float* x, int cols, float& out0, float& out1) noexcept {
+#if defined(INK_HOST_AVX2)
+    const float* u8x = ue8m0_x256_lut_h();
+    const int nb = cols >> 5;
+    const __m128i m7f = _mm_set1_epi16(0x7F), sgn = _mm_set1_epi16(0x80);
+    __m256 vsum0 = _mm256_setzero_ps();
+    __m256 vsum1 = _mm256_setzero_ps();
+    auto cvt8 = [&](const uint8_t* p) -> __m256 {
+        const __m128i c = _mm_cvtepu8_epi16(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(p)));
+        const __m128i mag = _mm_and_si128(c, m7f);
+        const __m128i h = _mm_or_si128(_mm_slli_epi16(_mm_and_si128(c, sgn), 8),
+                                       _mm_slli_epi16(_mm_andnot_si128(_mm_cmpeq_epi16(mag, m7f), mag), 7));
+        return _mm256_cvtph_ps(h);
+    };
+    for (int b = 0; b < nb; ++b) {
+        if (b + 4 < nb) {
+            _mm_prefetch(reinterpret_cast<const char*>(w0 + (b + 4) * 32), _MM_HINT_T0);
+            _mm_prefetch(reinterpret_cast<const char*>(w1 + (b + 4) * 32), _MM_HINT_T0);
+        }
+        const uint8_t* wb0 = w0 + b * 32;
+        const uint8_t* wb1 = w1 + b * 32;
+        const float* xb = x + b * 32;
+        const __m256 x0 = _mm256_loadu_ps(xb + 0);
+        const __m256 x1 = _mm256_loadu_ps(xb + 8);
+        const __m256 x2 = _mm256_loadu_ps(xb + 16);
+        const __m256 x3 = _mm256_loadu_ps(xb + 24);
+        __m256 a0 = _mm256_fmadd_ps(cvt8(wb0 + 0), x0, _mm256_mul_ps(cvt8(wb0 + 8), x1));
+        __m256 b0 = _mm256_fmadd_ps(cvt8(wb0 + 16), x2, _mm256_mul_ps(cvt8(wb0 + 24), x3));
+        vsum0 = _mm256_fmadd_ps(_mm256_add_ps(a0, b0), _mm256_set1_ps(u8x[sc0[b]]), vsum0);
+        __m256 a1 = _mm256_fmadd_ps(cvt8(wb1 + 0), x0, _mm256_mul_ps(cvt8(wb1 + 8), x1));
+        __m256 b1 = _mm256_fmadd_ps(cvt8(wb1 + 16), x2, _mm256_mul_ps(cvt8(wb1 + 24), x3));
+        vsum1 = _mm256_fmadd_ps(_mm256_add_ps(a1, b1), _mm256_set1_ps(u8x[sc1[b]]), vsum1);
+    }
+    out0 = avx2_hsum_ps(vsum0);
+    out1 = avx2_hsum_ps(vsum1);
+#else
+    out0 = dot_mx8_row_h(w0, sc0, x, cols);
+    out1 = dot_mx8_row_h(w1, sc1, x, cols);
+#endif
+}
+
 inline void quant_q8_1_h(const float* x, InkQ8_1_G64* out, int cols) noexcept {
     const int ng = cols >> 6;
+#if defined(INK_HOST_AVX2)
+    const __m256 sign_bit = _mm256_set1_ps(-0.0f);
+    const __m256i vmin = _mm256_set1_epi32(-127), vmax = _mm256_set1_epi32(127);
+    const __m256i perm = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
+    for (int g = 0; g < ng; ++g) {
+        const float* xg = x + g * 64;
+        __m256 vmx = _mm256_setzero_ps();
+        for (int i = 0; i < 64; i += 8) vmx = _mm256_max_ps(vmx, _mm256_andnot_ps(sign_bit, _mm256_loadu_ps(xg + i)));
+        __m128 m4 = _mm_max_ps(_mm256_castps256_ps128(vmx), _mm256_extractf128_ps(vmx, 1));
+        m4 = _mm_max_ps(m4, _mm_movehl_ps(m4, m4));
+        m4 = _mm_max_ss(m4, _mm_shuffle_ps(m4, m4, 1));
+        const float am = _mm_cvtss_f32(m4);
+        const float d = am * (1.0f / 127.0f);
+        const __m256 vinv = _mm256_set1_ps(d > 0.0f ? (127.0f / am) : 0.0f);
+        __m256i vsum = _mm256_setzero_si256();
+        for (int c = 0; c < 64; c += 32) {
+            __m256i q0 = _mm256_max_epi32(vmin, _mm256_min_epi32(vmax, _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(xg + c + 0), vinv))));
+            __m256i q1 = _mm256_max_epi32(vmin, _mm256_min_epi32(vmax, _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(xg + c + 8), vinv))));
+            __m256i q2 = _mm256_max_epi32(vmin, _mm256_min_epi32(vmax, _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(xg + c + 16), vinv))));
+            __m256i q3 = _mm256_max_epi32(vmin, _mm256_min_epi32(vmax, _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(xg + c + 24), vinv))));
+            vsum = _mm256_add_epi32(vsum, _mm256_add_epi32(_mm256_add_epi32(q0, q1), _mm256_add_epi32(q2, q3)));
+            __m256i p01 = _mm256_packs_epi32(q0, q1);
+            __m256i p23 = _mm256_packs_epi32(q2, q3);
+            __m256i p8  = _mm256_packs_epi16(p01, p23);
+            // Fix AVX2 128-bit lane interleaving from two packs: [0..3,8..11,16..19,24..27 | 4..7,12..15,20..23,28..31]
+            p8 = _mm256_permutevar8x32_epi32(p8, perm);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(out[g].qs + c), p8);
+        }
+        out[g].d = d;
+        out[g].s = d * (float)avx2_hsum_epi32(vsum);
+    }
+#else
     for (int g = 0; g < ng; ++g) {
         const float* xg = x + g * 64;
         float am = 0.0f;
@@ -269,6 +398,7 @@ inline void quant_q8_1_h(const float* x, InkQ8_1_G64* out, int cols) noexcept {
         out[g].d = d;
         out[g].s = d * (float)s;
     }
+#endif
 }
 
 inline float dot_sk_sub64_h(const uint8_t* pl, int fmt, int g, const InkQ8_1_G64& xb, float eff) noexcept {
@@ -592,22 +722,27 @@ inline void gu_rows_h(const InkHostExpertMeta& em, const float* x, const InkQ8_1
     constexpr int D = kInkHidden;
     constexpr int I = kInkInter;
     const uint8_t* body = em.body;
-    if (em.gu_code == FMT_SF4 || em.gu_code == FMT_MX8) {
+    if (em.gu_code == FMT_SF4) {
+        float hdr[4];
+        std::memcpy(hdr, body, 16);
+        const float w_outer = hdr[0] / hdr[1];
+        const uint8_t* bp = body + 16;
+        const uint8_t* bs = bp + (size_t)(2 * I) * (D / 2);
         for (int j = j0; j < j1; ++j) {
             float g, u;
-            if (em.gu_code == FMT_SF4) {
-                float hdr[4];
-                std::memcpy(hdr, body, 16);
-                const float w_outer = hdr[0] / hdr[1];
-                const uint8_t* bp = body + 16;
-                const uint8_t* bs = bp + (size_t)(2 * I) * (D / 2);
-                g = dot_sf4_row_h(bp + (size_t)(2 * j) * (D / 2), bs + (size_t)(2 * j) * (D / 16), w_outer, x, D);
-                u = dot_sf4_row_h(bp + (size_t)(2 * j + 1) * (D / 2), bs + (size_t)(2 * j + 1) * (D / 16), w_outer, x, D);
-            } else {
-                const uint8_t* bs = body + (size_t)(2 * I) * D;
-                g = dot_mx8_row_h(body + (size_t)(2 * j) * D, bs + (size_t)(2 * j) * (D / 32), x, D);
-                u = dot_mx8_row_h(body + (size_t)(2 * j + 1) * D, bs + (size_t)(2 * j + 1) * (D / 32), x, D);
-            }
+            dot_sf4_pair_h(bp + (size_t)(2 * j) * (D / 2), bs + (size_t)(2 * j) * (D / 16),
+                           bp + (size_t)(2 * j + 1) * (D / 2), bs + (size_t)(2 * j + 1) * (D / 16),
+                           w_outer, x, D, g, u);
+            const float sig = 1.0f / (1.0f + std::exp(-g));
+            act[j] = (kInkSituBeta * std::tanh(g / kInkSituBeta) * sig) * (kInkSituLb * std::tanh(u / kInkSituLb));
+        }
+    } else if (em.gu_code == FMT_MX8) {
+        const uint8_t* bs = body + (size_t)(2 * I) * D;
+        for (int j = j0; j < j1; ++j) {
+            float g, u;
+            dot_mx8_pair_h(body + (size_t)(2 * j) * D, bs + (size_t)(2 * j) * (D / 32),
+                           body + (size_t)(2 * j + 1) * D, bs + (size_t)(2 * j + 1) * (D / 32),
+                           x, D, g, u);
             const float sig = 1.0f / (1.0f + std::exp(-g));
             act[j] = (kInkSituBeta * std::tanh(g / kInkSituBeta) * sig) * (kInkSituLb * std::tanh(u / kInkSituLb));
         }
@@ -656,11 +791,21 @@ inline void dn_pairs_h(const InkHostExpertMeta& em, const float* act, const InkQ
         const float w_outer = hdr[2] / hdr[3];
         const uint8_t* bp = body + em.dn_off;
         const uint8_t* bs = bp + (size_t)kInkHidden * (I / 2);
-        for (int r = 2 * p0; r < 2 * p1; ++r) y[r] = dot_sf4_row_h(bp + (size_t)r * (I / 2), bs + (size_t)r * (I / 16), w_outer, act, I);
+        for (int pr = p0; pr < p1; ++pr) {
+            const int r = 2 * pr;
+            dot_sf4_pair_h(bp + (size_t)r * (I / 2), bs + (size_t)r * (I / 16),
+                           bp + (size_t)(r + 1) * (I / 2), bs + (size_t)(r + 1) * (I / 16),
+                           w_outer, act, I, y[r], y[r + 1]);
+        }
     } else if (em.dn_code == FMT_MX8) {
         const uint8_t* bp = body + em.dn_off;
         const uint8_t* bs = bp + (size_t)kInkHidden * I;
-        for (int r = 2 * p0; r < 2 * p1; ++r) y[r] = dot_mx8_row_h(bp + (size_t)r * I, bs + (size_t)r * (I / 32), act, I);
+        for (int pr = p0; pr < p1; ++pr) {
+            const int r = 2 * pr;
+            dot_mx8_pair_h(bp + (size_t)r * I, bs + (size_t)r * (I / 32),
+                           bp + (size_t)(r + 1) * I, bs + (size_t)(r + 1) * (I / 32),
+                           act, I, y[r], y[r + 1]);
+        }
 #if defined(INK_HOST_AVX2)
     } else if (em.dn_code == FMT_S2_K) {
         sk_dn_pairs<FMT_S2_K>(em, hp, y, p0, p1);
@@ -717,28 +862,40 @@ inline void eval_expert_f32_h(const InkHostExpertMeta& em, const float* x, float
 }  // namespace host_eval
 
 // ============================================================================
-// 2. CUDA-Graph Mapped-Memory Doorbell + Spin-Wait CPU Pool (Zero Per-Layer Sync!)
+// 2. CUDA-Graph Mapped-Memory Doorbell + Spin-Wait CPU Pool (M=1..16, Zero Sync!)
 // ============================================================================
+static constexpr int kInkHybMaxM    = 16;
+static constexpr int kInkHybMaxJobs = kInkHybMaxM * kInkTopK;  // 128
+
+static inline void hyb_cpu_pause() noexcept {
+#if defined(_MSC_VER) || defined(__x86_64__) || defined(__i386__)
+    _mm_pause();
+#endif
+}
+
 struct alignas(64) InkMappedDoorbell {
     volatile uint32_t ring;
     uint32_t pad0[15];
     volatile uint32_t ack;
     uint32_t pad1[15];
     int32_t layer;
+    int32_t M;
     int32_t n_jobs;
-    int32_t slot_k[kInkTopK];
-    int32_t expert_id[kInkTopK];
-    uint32_t pad2[14];
-    float x[kInkHidden];
-    float y[kInkTopK][kInkHidden];
+    int32_t err;
+    int32_t pair_idx[kInkHybMaxJobs];
+    int32_t expert_id[kInkHybMaxJobs];
+    uint8_t tok_used[kInkHybMaxM];
+    float   x[kInkHybMaxM][kInkHidden];
+    float   y[kInkHybMaxJobs][kInkHidden];
 };
 
-// Runs INSIDE CUDA Graph right after topk8 router! Inspects tier==2 experts, records misses, rings CPU doorbell!
+// Runs INSIDE CUDA Graph right after topk8 router (M = 1..16)! Collects tier==2 misses, copies needed x rows, rings CPU!
 __global__ void __launch_bounds__(256) k_ink_doorbell_ring(
     int layer,
+    int M,
     const InkExpertDev* __restrict__ experts,
-    const int32_t* __restrict__ topk_idx,     // [8]
-    const float* __restrict__ x_f32,          // [2304]
+    const int32_t* __restrict__ topk_idx,     // [M * 8]
+    const float* __restrict__ x_f32,          // [M * 2304]
     float* __restrict__ use_cnt,              // [24 * 128] optional frequency tracker
     int32_t* __restrict__ want_keys,          // [64] promotion candidates
     int32_t* __restrict__ n_want,             // [1]
@@ -746,24 +903,32 @@ __global__ void __launch_bounds__(256) k_ink_doorbell_ring(
     uint32_t* __restrict__ seq_dev,           // [1]
     uint32_t* __restrict__ cur_seq) {         // [1]
     __shared__ int s_nj;
+    __shared__ uint8_t s_tok_used[kInkHybMaxM];
     const int tid = threadIdx.x;
     if (tid == 0) {
         int nj = 0;
         int nw = n_want ? *n_want : 0;
-        for (int k = 0; k < kInkTopK; ++k) {
-            const int e = topk_idx[k];
-            const int key = layer * kInkExperts + e;
-            if (use_cnt) use_cnt[key] += 1.0f;
-            if (experts[e].tier == 2) {
-                bell->slot_k[nj] = k;
-                bell->expert_id[nj] = e;
-                ++nj;
-                if (want_keys && nw < 64) {
-                    bool dup = false;
-                    for (int i = 0; i < nw; ++i) dup |= (want_keys[i] == key);
-                    if (!dup) want_keys[nw++] = key;
+        for (int m = 0; m < M; ++m) {
+            uint8_t used = 0;
+            for (int k = 0; k < kInkTopK; ++k) {
+                const int pair = m * kInkTopK + k;
+                const int e = topk_idx[pair];
+                const int key = layer * kInkExperts + e;
+                if (use_cnt) use_cnt[key] += 1.0f;
+                if (experts[e].tier == 2) {
+                    bell->pair_idx[nj] = pair;
+                    bell->expert_id[nj] = e;
+                    ++nj;
+                    used = 1;
+                    if (want_keys && nw < 64) {
+                        bool dup = false;
+                        for (int i = 0; i < nw; ++i) dup |= (want_keys[i] == key);
+                        if (!dup) want_keys[nw++] = key;
+                    }
                 }
             }
+            s_tok_used[m] = used;
+            bell->tok_used[m] = used;
         }
         if (n_want) *n_want = nw;
         s_nj = nj;
@@ -773,12 +938,20 @@ __global__ void __launch_bounds__(256) k_ink_doorbell_ring(
         if (tid == 0) *cur_seq = 0u;
         return;
     }
-    for (int i = tid; i < kInkHidden; i += 256) bell->x[i] = x_f32[i];
+    constexpr int D4 = kInkHidden / 4;
+    for (int m = 0; m < M; ++m) {
+        if (!s_tok_used[m]) continue;
+        const float4* src = reinterpret_cast<const float4*>(x_f32 + (size_t)m * kInkHidden);
+        float4* dst = reinterpret_cast<float4*>(bell->x[m]);
+        for (int i = tid; i < D4; i += 256) dst[i] = src[i];
+    }
     __threadfence_system();
     __syncthreads();
     if (tid == 0) {
         bell->layer = layer;
+        bell->M = M;
         bell->n_jobs = s_nj;
+        bell->err = 0;
         __threadfence_system();
         const uint32_t s = ++(*seq_dev);
         bell->ring = s;
@@ -787,30 +960,35 @@ __global__ void __launch_bounds__(256) k_ink_doorbell_ring(
     }
 }
 
-// Runs INSIDE CUDA Graph right after GPU VRAM experts finish! Collects CPU y[k] * topk_w[k] into y_pair!
-__global__ void __launch_bounds__(256) k_ink_doorbell_wait_collect(
-    const InkMappedDoorbell* bell,
-    const uint32_t* __restrict__ cur_seq,
-    const float* __restrict__ topk_w,         // [8]
-    float* __restrict__ y_pair) {             // [8, 2304]
+// Single-thread wait avoids multiple CTAs saturating PCIe MRd queues while CPU evaluates host experts
+__global__ void k_ink_doorbell_wait(InkMappedDoorbell* bell, const uint32_t* __restrict__ cur_seq) {
+    if (threadIdx.x != 0 || blockIdx.x != 0) return;
     const uint32_t s = *cur_seq;
     if (s == 0u) return;
-    __shared__ int s_nj;
-    const int tid = threadIdx.x;
-    if (tid == 0) {
-        while (bell->ack != s) {
-            // Brief spin until CPU pool completes DDR5 expert evaluation (~0.1-0.4 ms)
-        }
-        s_nj = bell->n_jobs;
+    const long long t0 = clock64();
+    while (bell->ack != s) {
+        if (clock64() - t0 > 60ll * 3000000000ll) { bell->err = 1; break; }
+#if __CUDA_ARCH__ >= 700
+        __nanosleep(200);
+#endif
     }
-    __syncthreads();
+    __threadfence_system();
+}
+
+// Runs INSIDE CUDA Graph right after GPU VRAM experts finish! Collects CPU y[j] * topk_w[pair] into y_pair!
+__global__ void __launch_bounds__(256) k_ink_doorbell_collect(
+    const InkMappedDoorbell* bell,
+    const uint32_t* __restrict__ cur_seq,
+    const float* __restrict__ topk_w,         // [M * 8]
+    float* __restrict__ y_pair) {             // [M * 8, 2304]
+    if (*cur_seq == 0u || bell->err) return;
     const int j = blockIdx.x;
-    if (j >= s_nj) return;
-    const int k = bell->slot_k[j];
-    const float rw = topk_w[k];
-    const float4* src = reinterpret_cast<const float4*>(bell->y[k]);
-    float4* dst = reinterpret_cast<float4*>(y_pair + (size_t)k * kInkHidden);
-    for (int i = tid; i < (kInkHidden / 4); i += 256) {
+    if (j >= bell->n_jobs) return;
+    const int pair = bell->pair_idx[j];
+    const float rw = topk_w[pair];
+    const float4* src = reinterpret_cast<const float4*>(bell->y[j]);
+    float4* dst = reinterpret_cast<float4*>(y_pair + (size_t)pair * kInkHidden);
+    for (int i = threadIdx.x; i < (kInkHidden / 4); i += 256) {
         const float4 v = __ldcv(src + i);
         dst[i] = make_float4(v.x * rw, v.y * rw, v.z * rw, v.w * rw);
     }
@@ -858,29 +1036,33 @@ struct InkHybridEngine {
     cudaEvent_t  pf_ev_done[2] = {};
     InkExpertDev* d_pf_exp_tmp[2] = {};
     InkExpertDev* h_pf_exp_pin[2] = {};
+    int32_t* h_idx_pin = nullptr;           // pinned [16 * 8] for M<=16 DMA verify
+    size_t pf_max_exp_bytes = 0;
     bool pf_buf_busy[2] = {false, false};
 
-    // Spin-wait worker threads
-    std::atomic<bool> stop_flag{false};
-    std::atomic<uint32_t> work_gen{0};
-    std::atomic<int> work_done{0};
-    int cur_layer = 0, cur_nj = 0;
-    int cur_slot_k[kInkTopK] = {}, cur_eid[kInkTopK] = {};
-    float cur_x[kInkHidden] = {};
+    // Spin-wait worker threads (padded to separate cache lines to prevent false sharing)
+    alignas(64) std::atomic<bool> stop_flag{false};
+    alignas(64) std::atomic<uint32_t> work_gen{0};
+    alignas(64) std::atomic<int> work_done{0};
+    alignas(64) std::atomic<int> bar_cnt{0};
+    alignas(64) std::atomic<int> bar_gen{0};
+    int cur_layer = 0, cur_M = 0, cur_nj = 0;
+    int cur_y_slot[kInkHybMaxJobs] = {}, cur_tok[kInkHybMaxJobs] = {}, cur_eid[kInkHybMaxJobs] = {};
+    std::vector<float> cur_x_buf;           // [kInkHybMaxM * kInkHidden]
     std::vector<std::thread> workers;
     std::thread master_thr;
     int n_threads = 0;
+    int promote_step_cnt = 0;
 
-    // fork: all threads share the rows of all jobs (split_work) instead of one job per thread: a layer has only 1-3
-    // host experts in most steps, which left most threads idle.
+    // fork: all threads share the rows of all jobs (split_work), sorted by expert_id so multi-token hits share L2/L3!
     bool cur_split = false;
-    InkQ8_1_G64 sp_xq[kInkHidden / 64];            // x quantized once (S_K gate/up)
-    InkQ8_1_G64 sp_x[2][kInkHidden / 64];          // the same in S2_K [0] and S3_K [1] order
-    InkQ8_1_G64 sp_hq[kInkTopK][kInkInter / 64];
-    InkQ8_1_G64 sp_hp[kInkTopK][kInkInter / 64];
-    float sp_act[kInkTopK][kInkInter];
-    std::atomic<int> bar_cnt{0};
-    std::atomic<int> bar_gen{0};
+    bool cur_dn_sk = false;
+    std::vector<InkQ8_1_G64> sp_xq_buf;     // [kInkHybMaxM * (kInkHidden / 64)]
+    std::vector<InkQ8_1_G64> sp_x2_buf;     // [kInkHybMaxM * (kInkHidden / 64)] S2_K order
+    std::vector<InkQ8_1_G64> sp_x3_buf;     // [kInkHybMaxM * (kInkHidden / 64)] S3_K order
+    std::vector<InkQ8_1_G64> sp_hq_buf;     // [kInkHybMaxJobs * (kInkInter / 64)]
+    std::vector<InkQ8_1_G64> sp_hp_buf;     // [kInkHybMaxJobs * (kInkInter / 64)]
+    std::vector<float>       sp_act_buf;    // [kInkHybMaxJobs * kInkInter]
 
 #if defined(INK_HOST_AVX2)
     void bar_wait() {
@@ -889,36 +1071,51 @@ struct InkHybridEngine {
             bar_cnt.store(0, std::memory_order_relaxed);
             bar_gen.fetch_add(1, std::memory_order_release);
         } else {
-            while (bar_gen.load(std::memory_order_acquire) == g) _mm_pause();
+            while (bar_gen.load(std::memory_order_acquire) == g) hyb_cpu_pause();
         }
     }
 
-    // run by every thread t = 0..n_threads-1: gate/up rows, then the activation per job, then down rows
+    // run by every thread t = 0..n_threads-1: gate/up rows, optional S_K quantize, then down rows
     void split_work(int t) {
         using namespace host_eval;
+        constexpr int XG = kInkHidden / 64;
+        constexpr int HG = kInkInter / 64;
         const int T = n_threads, nj = cur_nj;
-        const InkHostExpertMeta* em[kInkTopK];
+        const InkHostExpertMeta* em[kInkHybMaxJobs];
         for (int j = 0; j < nj; ++j) em[j] = &host_meta[cur_layer * n_experts + cur_eid[j]];
         const int tg = nj * kInkInter, g0 = (int)((int64_t)tg * t / T), g1 = (int)((int64_t)tg * (t + 1) / T);
         for (int j = 0; j < nj; ++j) {
-            const int lo = std::max(g0, j * kInkInter) - j * kInkInter, hi = std::min(g1, (j + 1) * kInkInter) - j * kInkInter;
+            const int lo = std::max(g0, j * kInkInter) - j * kInkInter;
+            const int hi = std::min(g1, (j + 1) * kInkInter) - j * kInkInter;
             if (lo >= hi) continue;
-            gu_rows_h(*em[j], cur_x, sp_xq, sp_x[0], sp_x[1], sp_act[j], lo, hi);
+            const int m = cur_tok[j];
+            gu_rows_h(*em[j], cur_x_buf.data() + (size_t)m * kInkHidden,
+                      sp_xq_buf.data() + (size_t)m * XG,
+                      sp_x2_buf.data() + (size_t)m * XG,
+                      sp_x3_buf.data() + (size_t)m * XG,
+                      sp_act_buf.data() + (size_t)j * kInkInter, lo, hi);
         }
         bar_wait();
-        for (int j = t; j < nj; j += T) {
-            if (!is_sk(em[j]->dn_code)) continue;
-            quant_q8_1_h(sp_act[j], sp_hq[j], kInkInter);
-            if (is_sk23(em[j]->dn_code)) sk_permute(sp_hq[j], sp_hp[j], kInkInter / 64, em[j]->dn_code);
+        if (cur_dn_sk) {
+            for (int j = t; j < nj; j += T) {
+                if (!is_sk(em[j]->dn_code)) continue;
+                InkQ8_1_G64* hq = sp_hq_buf.data() + (size_t)j * HG;
+                InkQ8_1_G64* hp = sp_hp_buf.data() + (size_t)j * HG;
+                quant_q8_1_h(sp_act_buf.data() + (size_t)j * kInkInter, hq, kInkInter);
+                if (is_sk23(em[j]->dn_code)) sk_permute(hq, hp, HG, em[j]->dn_code);
+            }
+            bar_wait();
         }
-        bar_wait();
         constexpr int P = kInkHidden / 2;
         const int tp = nj * P, p0 = (int)((int64_t)tp * t / T), p1 = (int)((int64_t)tp * (t + 1) / T);
         for (int j = 0; j < nj; ++j) {
-            const int lo = std::max(p0, j * P) - j * P, hi = std::min(p1, (j + 1) * P) - j * P;
+            const int lo = std::max(p0, j * P) - j * P;
+            const int hi = std::min(p1, (j + 1) * P) - j * P;
             if (lo >= hi) continue;
-            float* y = const_cast<float*>(h_bell->y[cur_slot_k[j]]);
-            dn_pairs_h(*em[j], sp_act[j], sp_hq[j], sp_hp[j], y, lo, hi);
+            float* y = const_cast<float*>(h_bell->y[cur_y_slot[j]]);
+            dn_pairs_h(*em[j], sp_act_buf.data() + (size_t)j * kInkInter,
+                       sp_hq_buf.data() + (size_t)j * HG,
+                       sp_hp_buf.data() + (size_t)j * HG, y, lo, hi);
         }
     }
 #endif
@@ -927,6 +1124,13 @@ struct InkHybridEngine {
         if (active) return;
         const int hw = std::max(1, (int)std::thread::hardware_concurrency());
         n_threads = (num_threads > 0) ? num_threads : std::min(16, std::max(2, hw / 2));
+        cur_x_buf.resize((size_t)kInkHybMaxM * kInkHidden);
+        sp_xq_buf.resize((size_t)kInkHybMaxM * (kInkHidden / 64));
+        sp_x2_buf.resize((size_t)kInkHybMaxM * (kInkHidden / 64));
+        sp_x3_buf.resize((size_t)kInkHybMaxM * (kInkHidden / 64));
+        sp_hq_buf.resize((size_t)kInkHybMaxJobs * (kInkInter / 64));
+        sp_hp_buf.resize((size_t)kInkHybMaxJobs * (kInkInter / 64));
+        sp_act_buf.resize((size_t)kInkHybMaxJobs * kInkInter);
         INK_CK(cudaHostAlloc(&h_bell, sizeof(InkMappedDoorbell), cudaHostAllocMapped));
         std::memset(h_bell, 0, sizeof(InkMappedDoorbell));
         INK_CK(cudaHostGetDevicePointer(&d_bell, h_bell, 0));
@@ -949,20 +1153,25 @@ struct InkHybridEngine {
             h_pf_exp_pin[b] = halloc_pinned<InkExpertDev>(kInkExperts);
             pf_buf_busy[b]  = false;
         }
+        h_idx_pin = halloc_pinned<int32_t>(kInkHybMaxJobs);
 
         stop_flag.store(false, std::memory_order_relaxed);
         for (int t = 1; t < n_threads; ++t) {
             workers.emplace_back([this, t]() {
                 uint32_t seen = 0;
+                uint32_t idle_spins = 0;
                 auto last_t = std::chrono::steady_clock::now();
                 while (!stop_flag.load(std::memory_order_relaxed)) {
                     uint32_t g = work_gen.load(std::memory_order_acquire);
                     if (g == seen) {
-                        auto dt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - last_t).count();
-                        if (dt > 15) std::this_thread::sleep_for(std::chrono::microseconds(100));
-                        else std::this_thread::yield();
+                        hyb_cpu_pause();
+                        if ((++idle_spins & 1023u) == 0) {
+                            auto dt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - last_t).count();
+                            if (dt > 15) std::this_thread::sleep_for(std::chrono::microseconds(100));
+                        }
                         continue;
                     }
+                    idle_spins = 0;
                     seen = g;
 #if defined(INK_HOST_AVX2)
                     if (cur_split) split_work(t);
@@ -970,7 +1179,8 @@ struct InkHybridEngine {
 #endif
                     for (int j = t; j < cur_nj; j += n_threads) {
                         const int key = cur_layer * n_experts + cur_eid[j];
-                        host_eval::eval_expert_f32_h(host_meta[key], cur_x, const_cast<float*>(h_bell->y[cur_slot_k[j]]));
+                        host_eval::eval_expert_f32_h(host_meta[key], cur_x_buf.data() + (size_t)cur_tok[j] * kInkHidden,
+                                                     const_cast<float*>(h_bell->y[cur_y_slot[j]]));
                     }
                     work_done.fetch_add(1, std::memory_order_release);
                     last_t = std::chrono::steady_clock::now();
@@ -979,26 +1189,51 @@ struct InkHybridEngine {
         }
         master_thr = std::thread([this]() {
             uint32_t seen = 0;
+            uint32_t idle_spins = 0;
             auto last_t = std::chrono::steady_clock::now();
             while (!stop_flag.load(std::memory_order_relaxed)) {
                 const uint32_t seq = h_bell->ring;
                 if (seq == seen) {
-                    auto dt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - last_t).count();
-                    if (dt > 15) std::this_thread::sleep_for(std::chrono::microseconds(100));
-                    else std::this_thread::yield();
+                    hyb_cpu_pause();
+                    if ((++idle_spins & 1023u) == 0) {
+                        auto dt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - last_t).count();
+                        if (dt > 15) std::this_thread::sleep_for(std::chrono::microseconds(100));
+                    }
                     continue;
                 }
+                idle_spins = 0;
                 seen = seq;
                 std::atomic_thread_fence(std::memory_order_acquire);
                 cur_layer = h_bell->layer;
-                cur_nj    = std::min((int)h_bell->n_jobs, kInkTopK);
+                cur_M     = std::min((int)h_bell->M, kInkHybMaxM);
+                cur_nj    = std::min((int)h_bell->n_jobs, kInkHybMaxJobs);
                 for (int j = 0; j < cur_nj; ++j) {
-                    cur_slot_k[j] = h_bell->slot_k[j];
+                    cur_y_slot[j] = j;
+                    cur_tok[j]    = h_bell->pair_idx[j] / kInkTopK;
                     cur_eid[j]    = h_bell->expert_id[j];
                 }
-                std::memcpy(cur_x, const_cast<const float*>(h_bell->x), kInkHidden * sizeof(float));
+                // Group jobs by expert_id so multi-token hits reuse the same expert weights in L2/L3 cache
+                if (cur_M > 1 && cur_nj > 2) {
+                    for (int i = 1; i < cur_nj; ++i) {
+                        const int e = cur_eid[i], tk = cur_tok[i], ys = cur_y_slot[i];
+                        int k = i - 1;
+                        while (k >= 0 && cur_eid[k] > e) {
+                            cur_eid[k + 1]    = cur_eid[k];
+                            cur_tok[k + 1]    = cur_tok[k];
+                            cur_y_slot[k + 1] = cur_y_slot[k];
+                            --k;
+                        }
+                        cur_eid[k + 1] = e; cur_tok[k + 1] = tk; cur_y_slot[k + 1] = ys;
+                    }
+                }
+                for (int m = 0; m < cur_M; ++m) {
+                    if (h_bell->tok_used[m])
+                        std::memcpy(cur_x_buf.data() + (size_t)m * kInkHidden,
+                                    const_cast<const float*>(h_bell->x[m]), kInkHidden * sizeof(float));
+                }
                 work_done.store(0, std::memory_order_relaxed);
                 bool split = false;
+                bool dn_sk = false;
 #if defined(INK_HOST_AVX2)
                 split = n_threads > 1;
                 bool fmt_used[3] = {false, false, false};   // any S_K, S2_K, S3_K gate/up
@@ -1008,14 +1243,21 @@ struct InkHybridEngine {
                     fmt_used[0] |= host_eval::is_sk(em.gu_code);
                     fmt_used[1] |= em.gu_code == FMT_S2_K;
                     fmt_used[2] |= em.gu_code == FMT_S3_K;
+                    dn_sk       |= host_eval::is_sk(em.dn_code);
                 }
                 if (split && fmt_used[0]) {
-                    host_eval::quant_q8_1_h(cur_x, sp_xq, kInkHidden);
-                    if (fmt_used[1]) host_eval::sk_permute(sp_xq, sp_x[0], kInkHidden / 64, FMT_S2_K);
-                    if (fmt_used[2]) host_eval::sk_permute(sp_xq, sp_x[1], kInkHidden / 64, FMT_S3_K);
+                    constexpr int XG = kInkHidden / 64;
+                    for (int m = 0; m < cur_M; ++m) {
+                        if (!h_bell->tok_used[m]) continue;
+                        InkQ8_1_G64* xq = sp_xq_buf.data() + (size_t)m * XG;
+                        host_eval::quant_q8_1_h(cur_x_buf.data() + (size_t)m * kInkHidden, xq, kInkHidden);
+                        if (fmt_used[1]) host_eval::sk_permute(xq, sp_x2_buf.data() + (size_t)m * XG, XG, FMT_S2_K);
+                        if (fmt_used[2]) host_eval::sk_permute(xq, sp_x3_buf.data() + (size_t)m * XG, XG, FMT_S3_K);
+                    }
                 }
 #endif
                 cur_split = split;
+                cur_dn_sk = dn_sk;
                 const bool wake = split || (n_threads > 1 && cur_nj > 1);
                 if (wake) {
                     work_gen.fetch_add(1, std::memory_order_release);
@@ -1026,10 +1268,11 @@ struct InkHybridEngine {
 #endif
                 for (int j = 0; j < cur_nj; j += (cur_nj > 1 ? n_threads : 1)) {
                     const int key = cur_layer * n_experts + cur_eid[j];
-                    host_eval::eval_expert_f32_h(host_meta[key], cur_x, const_cast<float*>(h_bell->y[cur_slot_k[j]]));
+                    host_eval::eval_expert_f32_h(host_meta[key], cur_x_buf.data() + (size_t)cur_tok[j] * kInkHidden,
+                                                 const_cast<float*>(h_bell->y[cur_y_slot[j]]));
                 }
                 if (wake) {
-                    while (work_done.load(std::memory_order_acquire) < n_threads - 1) std::this_thread::yield();
+                    while (work_done.load(std::memory_order_acquire) < n_threads - 1) hyb_cpu_pause();
                 }
                 std::atomic_thread_fence(std::memory_order_seq_cst);
                 h_bell->ack = seq;
@@ -1045,6 +1288,7 @@ struct InkHybridEngine {
     void alloc_pf_stage(size_t max_exp_bytes) {
         if (d_pf_stage[0]) return;
         const size_t align_b = (max_exp_bytes + 255ull) & ~255ull;
+        pf_max_exp_bytes = align_b;
         pf_stage_bytes = std::max(std::min<size_t>(64ull << 20, std::max<size_t>(16 * align_b, 32ull << 20)), align_b);
         INK_CK(cudaMalloc(&d_pf_stage[0], pf_stage_bytes));
         INK_CK(cudaMalloc(&d_pf_stage[1], pf_stage_bytes));
@@ -1078,9 +1322,10 @@ struct InkHybridEngine {
         }
     }
 
-    // Token-end decayed-frequency promotion: promote up to 4 hottest cold experts into VRAM ring asynchronously!
+    // Token-end decayed-frequency promotion: run every 8 tokens to avoid per-token cudaStreamSynchronize stall!
     void step_promote(uint8_t* d_sec4, InkExpertDev* const d_experts[24], cudaStream_t main_st) {
         if (!active || n_promo_slots <= 0) return;
+        if ((++promote_step_cnt & 7) != 0) return;
         int32_t nw = 0;
         INK_CK(cudaMemcpyAsync(&nw, d_n_want, 4, cudaMemcpyDeviceToHost, main_st));
         INK_CK(cudaStreamSynchronize(main_st));
@@ -1156,6 +1401,7 @@ struct InkHybridEngine {
         for (int b = 0; b < 2; ++b) {
             if (h_pf_exp_pin[b]) { cudaFreeHost(h_pf_exp_pin[b]); h_pf_exp_pin[b] = nullptr; }
         }
+        if (h_idx_pin) { cudaFreeHost(h_idx_pin); h_idx_pin = nullptr; }
         if (h_bell) { cudaFreeHost(h_bell); h_bell = nullptr; d_bell = nullptr; }
         if (h_sec4_pinned) { cudaFreeHost(h_sec4_pinned); h_sec4_pinned = nullptr; h_sec4_bytes = 0; }
         if (promo_st) { cudaStreamDestroy(promo_st); promo_st = nullptr; }
@@ -1205,21 +1451,24 @@ inline void launch_ink_moe_hybrid(
     k_ink_router_select_topk8<<<M, 32, 0, st>>>(ws.r_logits, gate_b, ws.topk_idx, ws.topk_w, route_scale, M);
     if (remote) remote->post(st, ip, M, x_f32, ws.topk_idx, ws.topk_w, force_exact_dec);
 
-    if (M == 1) {
-        // Zero-sync CUDA-Graph-capturable Doorbell: CPU DDR5 computes tier==2 experts IN PARALLEL with GPU tier==0!
+    // M == 1: Zero-sync CUDA-Graph CPU Doorbell.
+    // M >= 2: Ping-pong async DMA into GPU Tensor Cores (measured 2x faster than CPU on multi-token tree verify
+    // because GPU shares one weight transfer across all tokens hitting an expert; INK_VERIFY_CPU=1 forces CPU).
+    static const bool verify_cpu = std::getenv("INK_VERIFY_CPU") != nullptr;
+    if (M == 1 || (verify_cpu && M <= kInkHybMaxM)) {
         k_ink_doorbell_ring<<<1, 256, 0, st>>>(
-            ip, experts, ws.topk_idx, x_f32,
+            ip, M, experts, ws.topk_idx, x_f32,
             hyb.d_use_cnt, hyb.d_want_keys, hyb.d_n_want,
             hyb.d_bell, hyb.d_seq, hyb.d_cur_seq);
-        launch_ink_moe_dispatch_only(st, sec4_base, experts, info, x_f32, 1, ws, force_exact_dec, false);
-        k_ink_doorbell_wait_collect<<<kInkTopK, 256, 0, st>>>(hyb.d_bell, hyb.d_cur_seq, ws.topk_w, ws.y_pair);
+        launch_ink_moe_dispatch_only(st, sec4_base, experts, info, x_f32, M, ws, force_exact_dec, false);
+        k_ink_doorbell_wait<<<1, 1, 0, st>>>(hyb.d_bell, hyb.d_cur_seq);
+        k_ink_doorbell_collect<<<M * kInkTopK, 256, 0, st>>>(hyb.d_bell, hyb.d_cur_seq, ws.topk_w, ws.y_pair);
     } else {
-        // Double-Buffered Ping-Pong Async DMA Streaming overlapped with Blackwell sm_120a / INT8 Tensor Cores!
-        // Step A: Collect which host experts in layer `ip` are needed (all host experts for M>16; exact hit set for M<=16!)
+        // Double-Buffered Ping-Pong Async DMA Streaming overlapped with GPU compute!
         std::vector<int> host_list;
         host_list.reserve(kInkExperts);
         if (M <= 16) {
-            int32_t h_idx[16 * kInkTopK];
+            int32_t* h_idx = hyb.h_idx_pin;
             INK_CK(cudaMemcpyAsync(h_idx, ws.topk_idx, (size_t)M * kInkTopK * 4, cudaMemcpyDeviceToHost, st));
             INK_CK(cudaStreamSynchronize(st));
             uint8_t seen[kInkExperts] = {};
@@ -1242,20 +1491,23 @@ inline void launch_ink_moe_hybrid(
             }
         }
 
-        // Partition host_list into ping-pong VRAM chunks fitting inside pf_stage_bytes!
+        // Partition host_list into ping-pong VRAM chunks. For M<=16 (tree verify), cap each chunk to ~3 experts
+        // so chunk 0 DMA overlaps resident GPU experts and chunk i+1 DMA overlaps chunk i compute!
         struct PfChunk { std::vector<int> eids; std::vector<size_t> offs; };
         std::vector<PfChunk> chunks;
         if (!host_list.empty() && !(hyb.d_pf_stage[0] && hyb.pf_stage_bytes > 0)) {
-            // fork: never drop host experts silently; the loader always allocates the staging buffers now
             std::fprintf(stderr, "strata-inkling: no prefill staging buffer for %zu host experts (layer %d)\n", host_list.size(), ip);
             std::exit(3);
         }
+        const size_t chunk_cap = (M <= 16 && hyb.pf_max_exp_bytes > 0)
+            ? std::min<size_t>(hyb.pf_stage_bytes, std::max<size_t>(3 * hyb.pf_max_exp_bytes, hyb.pf_max_exp_bytes))
+            : hyb.pf_stage_bytes;
         if (!host_list.empty() && hyb.d_pf_stage[0] && hyb.pf_stage_bytes > 0) {
             PfChunk cur;
             size_t used = 0;
             for (int e : host_list) {
                 const size_t b = (hyb.host_meta[ip * kInkExperts + e].body_bytes + 255ull) & ~255ull;
-                if (used + b > hyb.pf_stage_bytes && !cur.eids.empty()) {
+                if (used + b > chunk_cap && !cur.eids.empty()) {
                     chunks.push_back(std::move(cur));
                     cur = {};
                     used = 0;
@@ -1267,7 +1519,6 @@ inline void launch_ink_moe_hybrid(
             if (!cur.eids.empty()) chunks.push_back(std::move(cur));
         }
 
-        // Kick off Chunk `ci` DMA into ping-pong buffer `buf` (waits on prior pf_ev_done[buf] so h_pf_exp_pin[buf] & d_pf_stage[buf] NEVER race!)
         auto issue_dma = [&](size_t ci, int buf) {
             if (hyb.pf_buf_busy[buf]) {
                 INK_CK(cudaEventSynchronize(hyb.pf_ev_done[buf]));
@@ -1288,6 +1539,7 @@ inline void launch_ink_moe_hybrid(
             }
             INK_CK(cudaMemcpyAsync(hyb.d_pf_exp_tmp[buf], h_exp, (size_t)kInkExperts * sizeof(InkExpertDev), cudaMemcpyHostToDevice, hyb.pf_dma_st));
             INK_CK(cudaEventRecord(hyb.pf_ev_dma[buf], hyb.pf_dma_st));
+            cudaStreamQuery(hyb.pf_dma_st);  // WDDM: kick off H2D immediately while GPU runs resident experts
         };
         if (!chunks.empty()) issue_dma(0, 0);
 

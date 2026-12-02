@@ -380,7 +380,7 @@ struct InkCudaModel {
             }
         }
 
-        // 4. Build exact 2-stage Cauchy-Schwarz screening index for BF16 or S6_K unembed (SQ-20, SQ-15, SQ-10)!
+        // 4. Build exact 2-stage Cauchy-Schwarz screening index for BF16 or S6_K unembed (also used by DSpark dp4a scorer)!
         const auto& ui = man.get("model.llm.unembed.weight");
         if (build_screen && (ui.fmt == FMT_BF16 || ui.fmt == FMT_S6_K)) {
             INK_CK(ink_cuda_mem_info(&vfree, &vtot));
@@ -461,7 +461,7 @@ struct InkCudaRunner {
     // ShortConv history and the remote KV stay causal). Buffers that live across a global visit are bound per lane as
     // row offsets of the full-size buffers; per-visit scratch is shared.
     struct LaneBind {
-        float *cur, *prelude, *bank_out, *h_norm, *msgs;
+        float *cur, *prelude, *bank_out, *h_norm, *msgs, *gate_attn;
         float *blocks[8], *prelude_blocks[2], *bank[4], *taps[4];
         int32_t *tok_ids, *pos;
         uint8_t* is_img;
@@ -818,22 +818,23 @@ struct InkCudaRunner {
         const float* cur, const float* msg,
         const float* w_down, const float* w_gain, const float* w_forget,
         const float* norm_w, float* out, int M,
-        bool cat_ready = false, bool exact_fp32 = false) {
+        bool cat_ready = false, bool exact_fp32 = false, float* cat_buf = nullptr) {
         constexpr int D = kInkHidden;
         constexpr int D2 = 2 * D;
-        if (!cat_ready) k_ink_ctrl_cat_rms<<<M, 256, 0, st>>>(cur, msg, d_ctrl_cat, M, D);
+        float* cbuf = cat_buf ? cat_buf : d_ctrl_cat;
+        if (!cat_ready) k_ink_ctrl_cat_rms<<<M, 256, 0, st>>>(cur, msg, cbuf, M, D);
         if (M <= 16) {
             if (M == 1) {
-                k_ink_ctrl_down_smallM<1><<<kInkGateRank, 256, 0, st>>>(d_ctrl_cat, w_down, d_ctrl_gate, M, D2);
+                k_ink_ctrl_down_smallM<1><<<kInkGateRank, 256, 0, st>>>(cbuf, w_down, d_ctrl_gate, M, D2);
                 k_ink_ctrl_apply_smallM<1><<<D / 16, 256, 0, st>>>(cur, msg, d_ctrl_gate, w_gain, w_forget, out, M, D);
             } else if (M <= 4) {
-                k_ink_ctrl_down_smallM<4><<<kInkGateRank, 256, 0, st>>>(d_ctrl_cat, w_down, d_ctrl_gate, M, D2);
+                k_ink_ctrl_down_smallM<4><<<kInkGateRank, 256, 0, st>>>(cbuf, w_down, d_ctrl_gate, M, D2);
                 k_ink_ctrl_apply_smallM<4><<<D / 16, 256, 0, st>>>(cur, msg, d_ctrl_gate, w_gain, w_forget, out, M, D);
             } else if (M <= 8) {
-                k_ink_ctrl_down_smallM<8><<<kInkGateRank, 256, 0, st>>>(d_ctrl_cat, w_down, d_ctrl_gate, M, D2);
+                k_ink_ctrl_down_smallM<8><<<kInkGateRank, 256, 0, st>>>(cbuf, w_down, d_ctrl_gate, M, D2);
                 k_ink_ctrl_apply_smallM<8><<<D / 16, 256, 0, st>>>(cur, msg, d_ctrl_gate, w_gain, w_forget, out, M, D);
             } else {
-                k_ink_ctrl_down_smallM<16><<<kInkGateRank, 256, 0, st>>>(d_ctrl_cat, w_down, d_ctrl_gate, M, D2);
+                k_ink_ctrl_down_smallM<16><<<kInkGateRank, 256, 0, st>>>(cbuf, w_down, d_ctrl_gate, M, D2);
                 k_ink_ctrl_apply_smallM<16><<<D / 16, 256, 0, st>>>(cur, msg, d_ctrl_gate, w_gain, w_forget, out, M, D);
             }
             if (norm_w) k_ink_rms_norm<<<M, 256, 0, st>>>(out, norm_w, out, nullptr, M, D);
@@ -845,7 +846,7 @@ struct InkCudaRunner {
                 __half* w_h = reinterpret_cast<__half*>(d_w_scratch);
                 const size_t nx_d = (size_t)M * D2;
                 const size_t nw_d = (size_t)kInkGateRank * D2;
-                k_ink_f32_to_fp16<<<(nx_d + 255) / 256, 256, 0, st>>>(d_ctrl_cat, x_h, nx_d);
+                k_ink_f32_to_fp16<<<(nx_d + 255) / 256, 256, 0, st>>>(cbuf, x_h, nx_d);
                 k_ink_f32_to_fp16<<<(nw_d + 255) / 256, 256, 0, st>>>(w_down, w_h, nw_d);
                 INK_CUBLAS_CK(cublasGemmEx(
                     cublas, CUBLAS_OP_T, CUBLAS_OP_N, kInkGateRank, M, D2, &alpha,
@@ -868,7 +869,7 @@ struct InkCudaRunner {
                 const cublasComputeType_t ctype = (!exact_fp32 && m.sm_cc >= 80) ? CUBLAS_COMPUTE_32F_FAST_TF32 : CUBLAS_COMPUTE_32F;
                 INK_CUBLAS_CK(cublasGemmEx(
                     cublas, CUBLAS_OP_T, CUBLAS_OP_N, kInkGateRank, M, D2, &alpha,
-                    w_down, CUDA_R_32F, D2, d_ctrl_cat, CUDA_R_32F, D2, &beta,
+                    w_down, CUDA_R_32F, D2, cbuf, CUDA_R_32F, D2, &beta,
                     d_ctrl_gate, CUDA_R_32F, kInkGateRank, ctype, CUBLAS_GEMM_DEFAULT_TENSOR_OP));
                 INK_CUBLAS_CK(cublasGemmEx(
                     cublas, CUBLAS_OP_T, CUBLAS_OP_N, D, M, kInkGateRank, &alpha,
@@ -1159,19 +1160,16 @@ struct InkCudaRunner {
             static const bool sk_gemv_off = std::getenv("INK_SK_GEMV_OFF") != nullptr;
             if (M <= 16 && (K % 256) == 0 && !sk_gemv_off) {
                 const int grid = (N + 7) / 8;
-                for (int m0 = 0; m0 < M; m0 += 8) {
-                    const int mc = std::min(8, M - m0);
-                    const float* Xm = X + (size_t)m0 * K;
-                    float* Ym = Y + (size_t)m0 * N;
 #define INK_SK_GEMV(F)                                                                                   \
-                    if (mc == 1)      k_ink_gemv_sk<F, 1><<<grid, 256, 0, st>>>(W, Xm, Ym, mc, N, K, N); \
-                    else if (mc <= 4) k_ink_gemv_sk<F, 4><<<grid, 256, 0, st>>>(W, Xm, Ym, mc, N, K, N); \
-                    else              k_ink_gemv_sk<F, 8><<<grid, 256, 0, st>>>(W, Xm, Ym, mc, N, K, N);
-                    if (ti.fmt == FMT_S5_K)      { INK_SK_GEMV(FMT_S5_K) }
-                    else if (ti.fmt == FMT_S6_K) { INK_SK_GEMV(FMT_S6_K) }
-                    else                         { INK_SK_GEMV(FMT_S8_K) }
+                if (M == 1)       k_ink_gemv_sk<F, 1><<<grid, 256, 0, st>>>(W, X, Y, M, N, K, N);       \
+                else if (M <= 4)  k_ink_gemv_sk<F, 4><<<grid, 256, 0, st>>>(W, X, Y, M, N, K, N);       \
+                else if (M <= 8)  k_ink_gemv_sk<F, 8><<<grid, 256, 0, st>>>(W, X, Y, M, N, K, N);       \
+                else if (M <= 12) k_ink_gemv_sk<F, 12><<<grid, 256, 0, st>>>(W, X, Y, M, N, K, N);      \
+                else              k_ink_gemv_sk<F, 16><<<grid, 256, 0, st>>>(W, X, Y, M, N, K, N);
+                if (ti.fmt == FMT_S5_K)      { INK_SK_GEMV(FMT_S5_K) }
+                else if (ti.fmt == FMT_S6_K) { INK_SK_GEMV(FMT_S6_K) }
+                else                         { INK_SK_GEMV(FMT_S8_K) }
 #undef INK_SK_GEMV
-                }
                 return;
             }
             // S5_K / S6_K / S8_K dense trunk tensor (dequant tile -> cuBLAS BF16/FP16/FP32 GEMM!)
@@ -1235,7 +1233,8 @@ struct InkCudaRunner {
     // ---- Execute 1 virtual visit (visit in 0..47, phys layer ip in 0..23) ----
     // mode: 0 = single-slot sequential (prefill or M=1 decode), 1 = batched multi-slot (B=1..64, 1 tok/slot), 2 = Tree-32 verify
     void run_visit(int visit, int ip, const DepthStatePtrs* bank_stp, int M, int mode, int slot0, int p0_val,
-                   int& n_blocks, const float* (&block_ptrs)[8]) {
+                   int& n_blocks, const float* (&block_ptrs)[8], float*& cur_buf,
+                   float* const* next_pool, int& next_idx) {
         const std::string p = "model.llm.layers." + std::to_string(ip);
         const bool is_swa = m.man.c.is_swa[ip] != 0;
         const bool has_msg = (bank_stp != nullptr);
@@ -1254,7 +1253,7 @@ struct InkCudaRunner {
         if (ip > 0) {
             DepthStatePtrs stp{};
             for (int b = 0; b < n_blocks; ++b) stp.p[b] = block_ptrs[b];
-            stp.p[n_blocks] = d_cur;
+            stp.p[n_blocks] = cur_buf;
             stp.count = n_blocks + 1;
             const float* q_res = (const float*)m.trunk_ptr("model.llm.attn_res.attn_queries." + std::to_string(ip - 1));
             const int nq = is_swa ? 1 : 3;
@@ -1264,10 +1263,10 @@ struct InkCudaRunner {
                 in_k = is_swa ? d_mixed : (d_mixed + 1 * n_hid);
                 in_v = is_swa ? d_mixed : (d_mixed + 2 * n_hid);
             } else {
-                // FUSED 1-Launch: bank msg_0..3 + depth mixed_0..2 + cat3_rms (when M <= 16)!
+                // FUSED 1-Launch: bank msg_0..3 + depth mixed_0..2 + cat3_rms (all M -> avoids 2.7 GB/chunk re-read!)
                 k_ink_attn_res_3x_cat_rms<<<dim3(4, M), 256, 0, st>>>(
                     stp, q_res, is_swa, *bank_stp, m.d_msg_queries[ip - m.man.c.core_start],
-                    d_mixed, d_msgs, (M <= 16) ? d_ctrl_cat : nullptr, M, kInkHidden);
+                    d_mixed, d_msgs, d_ctrl_cat, M, kInkHidden);
                 const float* src0 = d_mixed;
                 const float* src1 = d_mixed + 1 * n_hid;
                 const float* src2 = d_mixed + 2 * n_hid;
@@ -1297,14 +1296,15 @@ struct InkCudaRunner {
                     }
                     k_ink_rms_norm_3x<<<dim3(M, 3), 256, 0, st>>>(d_inp0, d_inp1, d_inp2, nw_q, nw_k, nw_v, M, D);
                 } else {
-                    run_loop_control_norm(src0, d_msgs + 0 * n_hid, wd0, wg0, wf0, nw_q, d_inp0, M, false, exact_x);
-                    run_loop_control_norm(src1, d_msgs + 1 * n_hid, wd1, wg1, wf1, nw_k, d_inp1, M, false, exact_x);
-                    run_loop_control_norm(src2, d_msgs + 2 * n_hid, wd2, wg2, wf2, nw_v, d_inp2, M, false, exact_x);
+                    const size_t n_cat = 2 * n_hid;
+                    run_loop_control_norm(src0, d_msgs + 0 * n_hid, wd0, wg0, wf0, nw_q, d_inp0, M, true, exact_x, d_ctrl_cat + 0 * n_cat);
+                    run_loop_control_norm(src1, d_msgs + 1 * n_hid, wd1, wg1, wf1, nw_k, d_inp1, M, true, exact_x, d_ctrl_cat + 1 * n_cat);
+                    run_loop_control_norm(src2, d_msgs + 2 * n_hid, wd2, wg2, wf2, nw_v, d_inp2, M, true, exact_x, d_ctrl_cat + 2 * n_cat);
                 }
                 in_q = d_inp0; in_k = d_inp1; in_v = d_inp2;
             }
         } else {
-            k_ink_rms_norm<<<M, 256, 0, st>>>(d_cur, nw_q, d_inp0, nullptr, M, kInkHidden);
+            k_ink_rms_norm<<<M, 256, 0, st>>>(cur_buf, nw_q, d_inp0, nullptr, M, kInkHidden);
             in_q = in_k = in_v = d_inp0;
         }
 
@@ -1409,13 +1409,14 @@ struct InkCudaRunner {
             }
             if (ra && !is_swa && lane_me() >= 0) {   // fork: two-lane prompt chunk (emit_two_lanes)
                 const int lane = lane_me();
-                ra->post(st, lane, visit, mode, M, slot0, p0_val, d_q, d_r, d_sinks, d_gate_attn, d_pos,
+                ra->post(st, lane, visit, mode, M, slot0, p0_val, d_q, d_r, d_sinks, d_pos,
                          nullptr, d_tree_anc, d_tree_dep, d_k, d_v, kv_desc[visit]);
                 lane_yield();
-                ra->wait(st, lane, M, d_attn_out);
+                ra->wait(st, lane, M, d_gate_attn, d_attn_out);
             } else if (ra && !is_swa) {
                 ra->post_and_wait(st, visit, mode, M, slot0, p0_val, d_q, d_r, d_sinks, d_gate_attn, d_pos,
                                   (mode == 1) ? d_slots : nullptr, d_tree_anc, d_tree_dep, d_k, d_v, kv_desc[visit], d_attn_out);
+                if (mode == 0 && M >= 128) cudaStreamQuery(st);
             } else {
                 ink_attention(attn_bufs(), kv_desc[visit], (const float*)m.trunk_ptr(p + ".attn.rel_logits_proj.proj"),
                               mode, M, slot0, p0_val, is_swa);
@@ -1427,13 +1428,12 @@ struct InkCudaRunner {
         linear(p + ".attn.wo_ud.weight", d_attn_out, d_wo_raw, M, 0, false, (mode == 2));
         prof_mark_end(4); prof_mark_start();
         if (ip % m.man.c.block_size == 0) {
-            // Append residual (d_cur) to blocks, then overwrite d_cur directly with ShortConv(d_wo_raw)!
-            INK_CK(cudaMemcpyAsync(d_blocks[n_blocks], d_cur, n_hid * 4, cudaMemcpyDeviceToDevice, st));
-            block_ptrs[n_blocks] = d_blocks[n_blocks];
-            ++n_blocks;
-            run_sconv_uniform(d_wo_raw, m.d_sconv_attn[ip], nullptr, d_cur, kInkHidden, 2 * kInkKVDim, 0, false);
+            // Pointer swap: current residual becomes a read-only block, fresh buffer receives ShortConv(d_wo_raw)!
+            block_ptrs[n_blocks++] = cur_buf;
+            cur_buf = next_pool[next_idx++];
+            run_sconv_uniform(d_wo_raw, m.d_sconv_attn[ip], nullptr, cur_buf, kInkHidden, 2 * kInkKVDim, 0, false);
         } else {
-            run_sconv_uniform(d_wo_raw, m.d_sconv_attn[ip], nullptr, d_cur, kInkHidden, 2 * kInkKVDim, 0, true);
+            run_sconv_uniform(d_wo_raw, m.d_sconv_attn[ip], nullptr, cur_buf, kInkHidden, 2 * kInkKVDim, 0, true);
         }
 
         // 9. MoE Sublayer: Fused Pre-MLP Mix+CatRMS -> SITU MoE -> Fused Reduce8 + Post-MLP ShortConv4 + Add!
@@ -1441,7 +1441,7 @@ struct InkCudaRunner {
         {
             DepthStatePtrs stp{};
             for (int b = 0; b < n_blocks; ++b) stp.p[b] = block_ptrs[b];
-            stp.p[n_blocks] = d_cur;
+            stp.p[n_blocks] = cur_buf;
             stp.count = n_blocks + 1;
             const float* q_mlp = (const float*)m.trunk_ptr("model.llm.attn_res.mlp_queries." + std::to_string(ip));
             if (has_msg) {
@@ -1466,7 +1466,7 @@ struct InkCudaRunner {
                 d_moe_in, d_moe_raw, M, moe_ws, m.man.c.route_scale, (mode == 2),
                 (rmoe && m.remote.layer_has[ip]) ? rmoe.get() : nullptr);
             prof_mark_end(5); prof_mark_start();
-            run_sconv_uniform(d_moe_raw, m.d_sconv_mlp[ip], nullptr, d_cur, kInkHidden, 2 * kInkKVDim + kInkHidden, 0, true);
+            run_sconv_uniform(d_moe_raw, m.d_sconv_mlp[ip], nullptr, cur_buf, kInkHidden, 2 * kInkKVDim + kInkHidden, 0, true);
         } else {
             const bool fuse_moe_sconv = ((mode == 0 && M == 1) || mode == 1 || mode == 2);
             if (rmoe && m.remote.layer_has[ip]) {
@@ -1492,18 +1492,18 @@ struct InkCudaRunner {
                 float* hbase = d_sconv_pool[visit] + (size_t)mlp_ch_off * 3 * max_slots;
                 if (mode == 0 && M == 1) {
                     k_ink_moe_reduce8_sconv_m1<<<(kInkHidden + 255) / 256, 256, 0, st>>>(
-                        moe_ws.y_pair, m.d_sconv_mlp[ip], hbase + (size_t)slot0 * 3 * kInkHidden, d_cur);
+                        moe_ws.y_pair, m.d_sconv_mlp[ip], hbase + (size_t)slot0 * 3 * kInkHidden, cur_buf);
                 } else if (mode == 1) {
                     k_ink_moe_reduce8_sconv_batched<<<dim3((kInkHidden + 255) / 256, M), 256, 0, st>>>(
-                        moe_ws.y_pair, m.d_sconv_mlp[ip], hbase, d_slots, d_cur, M);
+                        moe_ws.y_pair, m.d_sconv_mlp[ip], hbase, d_slots, cur_buf, M);
                 } else {
                     k_ink_moe_reduce8_sconv_tree<<<(kInkHidden + 127) / 128, 128, 0, st>>>(
                         moe_ws.y_pair, m.d_sconv_mlp[ip], hbase + (size_t)slot0 * 3 * kInkHidden,
                         d_sconv_lag, d_stage_sconv + (size_t)visit * tree_cap * kInkSconvCh,
-                        mlp_ch_off, d_cur, M);
+                        mlp_ch_off, cur_buf, M);
                 }
             } else {
-                run_sconv_uniform(d_moe_raw, m.d_sconv_mlp[ip], nullptr, d_cur, kInkHidden, 2 * kInkKVDim + kInkHidden, 0, true);
+                run_sconv_uniform(d_moe_raw, m.d_sconv_mlp[ip], nullptr, cur_buf, kInkHidden, 2 * kInkKVDim + kInkHidden, 0, true);
             }
         }
         prof_mark_end(2);
@@ -1511,7 +1511,7 @@ struct InkCudaRunner {
 
     LaneBind lane_get() const {
         LaneBind b{};
-        b.cur = d_cur; b.prelude = d_prelude; b.bank_out = d_bank_out; b.h_norm = d_h_norm; b.msgs = d_msgs;
+        b.cur = d_cur; b.prelude = d_prelude; b.bank_out = d_bank_out; b.h_norm = d_h_norm; b.msgs = d_msgs; b.gate_attn = d_gate_attn;
         for (int i = 0; i < 8; ++i) b.blocks[i] = d_blocks[i];
         for (int i = 0; i < 2; ++i) b.prelude_blocks[i] = d_prelude_blocks[i];
         for (int i = 0; i < 4; ++i) { b.bank[i] = d_bank[i]; b.taps[i] = d_taps[i]; }
@@ -1519,7 +1519,7 @@ struct InkCudaRunner {
         return b;
     }
     void lane_set(const LaneBind& b) {
-        d_cur = b.cur; d_prelude = b.prelude; d_bank_out = b.bank_out; d_h_norm = b.h_norm; d_msgs = b.msgs;
+        d_cur = b.cur; d_prelude = b.prelude; d_bank_out = b.bank_out; d_h_norm = b.h_norm; d_msgs = b.msgs; d_gate_attn = b.gate_attn;
         for (int i = 0; i < 8; ++i) d_blocks[i] = b.blocks[i];
         for (int i = 0; i < 2; ++i) d_prelude_blocks[i] = b.prelude_blocks[i];
         for (int i = 0; i < 4; ++i) { d_bank[i] = b.bank[i]; d_taps[i] = b.taps[i]; }
@@ -1532,6 +1532,7 @@ struct InkCudaRunner {
         auto f = [&](float* x) { return x ? x + oh : x; };
         b.cur = f(base.cur); b.prelude = f(base.prelude); b.bank_out = f(base.bank_out); b.h_norm = f(base.h_norm);
         b.msgs = base.msgs ? base.msgs + 4 * oh : nullptr;
+        b.gate_attn = base.gate_attn ? base.gate_attn + o * kInkQDim : nullptr;
         for (int i = 0; i < 8; ++i) b.blocks[i] = f(base.blocks[i]);
         for (int i = 0; i < 2; ++i) b.prelude_blocks[i] = f(base.prelude_blocks[i]);
         for (int i = 0; i < 4; ++i) { b.bank[i] = f(base.bank[i]); b.taps[i] = f(base.taps[i]); }
@@ -1603,59 +1604,59 @@ struct InkCudaRunner {
             else if (v == 41) INK_CK(cudaMemcpyAsync(d_taps[2], src, n_hid * 4, cudaMemcpyDeviceToDevice, st));
         };
 
-        // 1. Prelude: physical layers 0..5 (visits 0..5)
+        // 1. Prelude: physical layers 0..5 (visits 0..5); pointer swaps avoid all 17 D2D memcpys!
+        float* cur_buf = d_cur;
+        float* pre_pool[3] = { d_prelude, d_prelude_blocks[0], d_prelude_blocks[1] };
+        int pre_idx = 0;
         for (int ip = 0; ip < m.man.c.core_start; ++ip) {
-            maybe_tap(visit, d_cur);
-            run_visit(visit, ip, nullptr, M, mode, slot0, tree_p0, n_blocks, block_ptrs);
+            maybe_tap(visit, cur_buf);
+            run_visit(visit, ip, nullptr, M, mode, slot0, tree_p0, n_blocks, block_ptrs, cur_buf, pre_pool, pre_idx);
             ++visit;
         }
 
-        // Save prelude state & prelude_blocks (n_blocks == 1 here!)
-        INK_CK(cudaMemcpyAsync(d_prelude, d_cur, n_hid * 4, cudaMemcpyDeviceToDevice, st));
+        // Prelude state & blocks remain read-only for every core pass (zero D2D copies)
+        float* const pre_cur = cur_buf;
         const int n_pre_blk = n_blocks;
-        for (int b = 0; b < n_pre_blk; ++b) {
-            INK_CK(cudaMemcpyAsync(d_prelude_blocks[b], block_ptrs[b], n_hid * 4, cudaMemcpyDeviceToDevice, st));
-        }
+        const float* pre_blks[4] = {};
+        for (int b = 0; b < n_pre_blk; ++b) pre_blks[b] = block_ptrs[b];
 
         // 2. Looped Core: physical layers 6..17 x 3 passes (visits 6..41)
         const int n_passes = (max_passes_override > 0 && max_passes_override < m.man.c.num_passes)
                                  ? max_passes_override
                                  : m.man.c.num_passes;
-        int n_bank = 0;
+        float* pass_pool[2][4] = {
+            { d_blocks[0], d_blocks[1], d_blocks[2], d_blocks[3] },
+            { d_blocks[4], d_blocks[5], d_blocks[6], d_blocks[7] }
+        };
         for (int pass = 0; pass < n_passes; ++pass) {
-            if (pass > 0) {
-                // Bank = previous pass's blocks after the first core block + bank_out (cur from Layer 17)
-                n_bank = n_blocks - (n_pre_blk + 1);
-                for (int b = 0; b < n_bank; ++b) {
-                    INK_CK(cudaMemcpyAsync(d_bank[b], block_ptrs[n_pre_blk + 1 + b], n_hid * 4, cudaMemcpyDeviceToDevice, st));
-                }
-                INK_CK(cudaMemcpyAsync(d_bank_out, d_cur, n_hid * 4, cudaMemcpyDeviceToDevice, st));
-                // Reset cur = prelude, blocks = prelude_blocks
-                INK_CK(cudaMemcpyAsync(d_cur, d_prelude, n_hid * 4, cudaMemcpyDeviceToDevice, st));
-                n_blocks = n_pre_blk;
-                for (int b = 0; b < n_pre_blk; ++b) {
-                    INK_CK(cudaMemcpyAsync(d_blocks[b], d_prelude_blocks[b], n_hid * 4, cudaMemcpyDeviceToDevice, st));
-                    block_ptrs[b] = d_blocks[b];
-                }
-            }
             DepthStatePtrs bst{};
             if (pass > 0) {
-                for (int b = 0; b < n_bank; ++b) bst.p[b] = d_bank[b];
-                bst.p[n_bank] = d_bank_out;
+                // Bank = previous pass's blocks after the first core block + cur_buf (read-only during this pass)
+                const int n_bank = n_blocks - (n_pre_blk + 1);
+                for (int b = 0; b < n_bank; ++b) bst.p[b] = block_ptrs[n_pre_blk + 1 + b];
+                bst.p[n_bank] = cur_buf;
                 bst.count = n_bank + 1;
+                // Reset cur_buf & block_ptrs to read-only prelude state (ip == core_start swaps before writing)
+                cur_buf = pre_cur;
+                n_blocks = n_pre_blk;
+                for (int b = 0; b < n_pre_blk; ++b) block_ptrs[b] = pre_blks[b];
             }
+            int p_idx = 0;
             for (int ip = m.man.c.core_start; ip < m.man.c.core_end; ++ip) {
-                maybe_tap(visit, d_cur);
-                run_visit(visit, ip, (pass > 0) ? &bst : nullptr, M, mode, slot0, tree_p0, n_blocks, block_ptrs);
+                maybe_tap(visit, cur_buf);
+                run_visit(visit, ip, (pass > 0) ? &bst : nullptr, M, mode, slot0, tree_p0, n_blocks, block_ptrs,
+                          cur_buf, pass_pool[pass & 1], p_idx);
                 ++visit;
             }
         }
 
         // 3. Coda: physical layers 18..23 (visits 42..47)
         visit = 42;
+        float* coda_pool[5] = { d_bank[0], d_bank[1], d_bank[2], d_bank[3], d_bank_out };
+        int c_idx = 0;
         for (int ip = m.man.c.core_end; ip < m.man.c.n_phys; ++ip) {
-            maybe_tap(visit, d_cur);
-            run_visit(visit, ip, nullptr, M, mode, slot0, tree_p0, n_blocks, block_ptrs);
+            maybe_tap(visit, cur_buf);
+            run_visit(visit, ip, nullptr, M, mode, slot0, tree_p0, n_blocks, block_ptrs, cur_buf, coda_pool, c_idx);
             ++visit;
         }
 
@@ -1663,7 +1664,7 @@ struct InkCudaRunner {
         {
             DepthStatePtrs stp{};
             for (int b = 0; b < n_blocks; ++b) stp.p[b] = block_ptrs[b];
-            stp.p[n_blocks] = d_cur;
+            stp.p[n_blocks] = cur_buf;
             stp.count = n_blocks + 1;
             k_ink_attn_res_mix<<<M, 256, 0, st>>>(stp, (const float*)m.trunk_ptr("model.llm.attn_res.output_query"), d_moe_in, 1, M, kInkHidden);
             k_ink_rms_norm<<<M, 256, 0, st>>>(d_moe_in, (const float*)m.trunk_ptr("model.llm.norm.weight"), d_h_norm, nullptr, M, kInkHidden);
@@ -1727,7 +1728,8 @@ struct InkCudaRunner {
         INK_CK(cudaMemcpyAsync(d_tree_anc,  h_bytes + 128, kInkMaxTree * kInkMaxTreeDepth, cudaMemcpyHostToDevice, st));
         INK_CK(cudaMemcpyAsync(d_tree_dep,  h_bytes + 384, kInkMaxTree, cudaMemcpyHostToDevice, st));
 
-        if (use_cuda_graph && max_passes_override == 0 && slot0 == 0 && M <= tree_cap && m.n_host_experts == 0) {
+        const bool hyb_cpu_verify = (std::getenv("INK_VERIFY_CPU") != nullptr);
+        if (use_cuda_graph && max_passes_override == 0 && slot0 == 0 && M <= tree_cap && (m.n_host_experts == 0 || hyb_cpu_verify)) {
             GraphKey key{M, 2, want_taps ? 1 : 0, (int)kv_dtype};
             cudaGraphExec_t exec = nullptr;
             for (const auto& e : graph_cache) if (e.key == key) { exec = e.exec; break; }

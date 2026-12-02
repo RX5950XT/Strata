@@ -245,17 +245,18 @@ void act_quant_q8_1_avx2(const float* x, int n, ActQ& a) {
         const float s = amax > 0.f ? amax / 127.f : 0.f;
         const float inv = s > 0.f ? 1.f / s : 0.f;
         const __m256 vinv = _mm256_set1_ps(inv);
-        __m256i sum = _mm256_setzero_si256();
-        alignas(32) int32_t qi[QKA];
+        const __m256i perm = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
+        __m256i qv[4];
         for (int i = 0; i < 4; ++i) {
             const __m256 t = _mm256_mul_ps(v[i], vinv);
             const __m256 r = _mm256_add_ps(t, _mm256_blendv_ps(mhalf, half, _mm256_cmp_ps(t, zero, _CMP_GE_OQ)));
-            __m256i q = _mm256_cvttps_epi32(r);
-            q = _mm256_min_epi32(_mm256_max_epi32(q, lo), hi);
-            sum = _mm256_add_epi32(sum, q);
-            _mm256_store_si256((__m256i*) (qi + 8 * i), q);
+            qv[i] = _mm256_min_epi32(_mm256_max_epi32(_mm256_cvttps_epi32(r), lo), hi);
         }
-        for (int j = 0; j < QKA; ++j) a.q[k * QKA + j] = (int8_t) qi[j];
+        const __m256i sum = _mm256_add_epi32(_mm256_add_epi32(qv[0], qv[1]), _mm256_add_epi32(qv[2], qv[3]));
+        const __m256i p01 = _mm256_packs_epi32(qv[0], qv[1]);
+        const __m256i p23 = _mm256_packs_epi32(qv[2], qv[3]);
+        const __m256i packed = _mm256_permutevar8x32_epi32(_mm256_packs_epi16(p01, p23), perm);
+        _mm256_storeu_si256((__m256i*) (a.q + k * QKA), packed);
         __m128i s4 = _mm_add_epi32(_mm256_castsi256_si128(sum), _mm256_extracti128_si256(sum, 1));
         s4 = _mm_add_epi32(s4, _mm_shuffle_epi32(s4, 0x4E));
         s4 = _mm_add_epi32(s4, _mm_shuffle_epi32(s4, 0xB1));

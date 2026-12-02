@@ -332,7 +332,6 @@ cudaError_t Worker::submit() {
     const double t0 = now_ms();
     try {
         const auto& layout = cpu::expert_layout();
-        warm();
         const int64_t layer = ch_->layer;
         const int g1 = ch_->groups, g2 = std::min(ch_->groups2, kStage), nt = ch_->nt, entries = ch_->entries;
         const size_t bb = (size_t) layout.blob_bytes(layer);
@@ -369,9 +368,11 @@ cudaError_t Worker::submit() {
                 run(graph ? dev_->ptr2 : dev_->ptr + g1, graph ? dev_->start2 : dev_->start + g1,
                     graph ? cap : g2, &dev_->count2);
             }
-            const size_t lo = graph ? 0 : (size_t) ch_->lo * kWidth;
-            const size_t rows = (size_t) (graph ? cap : ch_->hi - ch_->lo + 1) * kWidth;
-            checked(cudaMemcpyAsync(ch_->io.out + lo, dev_->out + lo, rows * sizeof(float), cudaMemcpyDeviceToHost, stream_));
+            if (!graph) {
+                const size_t lo = (size_t) ch_->lo * kWidth;
+                const size_t rows = (size_t) (ch_->hi - ch_->lo + 1) * kWidth;
+                checked(cudaMemcpyAsync(ch_->io.out + lo, dev_->out + lo, rows * sizeof(float), cudaMemcpyDeviceToHost, stream_));
+            }
         };
         cudaGraphExec_t exec = nullptr;
         // One graph per (format, nt, k); a job outside those bounds keeps the direct path.
@@ -408,8 +409,13 @@ cudaError_t Worker::submit() {
             exec = it->exec;
         }
         checked(cudaEventRecord(start_, stream_));
-        if (exec) checked(cudaGraphLaunch(exec, stream_));
-        else enqueue(false);
+        if (exec) {
+            checked(cudaGraphLaunch(exec, stream_));
+            // Compact D2H outside the graph: copy only the entries_ rows written (0..entries_-1), not all `cap` rows!
+            const size_t lo = (size_t) ch_->lo * kWidth;
+            const size_t rows = (size_t) (ch_->hi - ch_->lo + 1) * kWidth;
+            checked(cudaMemcpyAsync(ch_->io.out + lo, dev_->out + lo, rows * sizeof(float), cudaMemcpyDeviceToHost, stream_));
+        } else enqueue(false);
         checked(cudaEventRecord(done_, stream_));
     } catch (const std::exception&) {
         const cudaError_t e = cudaGetLastError();
@@ -419,7 +425,10 @@ cudaError_t Worker::submit() {
     }
     ch_->submit_ms = now_ms() - t0;
     cudaError_t status;
-    do { status = cudaEventQuery(done_); } while (status == cudaErrorNotReady);
+    do {
+        status = cudaEventQuery(done_);
+        if (status == cudaErrorNotReady) _mm_pause();
+    } while (status == cudaErrorNotReady);
     float gpu = 0;
     if (status == cudaSuccess) cudaEventElapsedTime(&gpu, start_, done_);
     else cudaStreamSynchronize(stream_);
@@ -596,12 +605,13 @@ bool ExpertGpu::launch(int64_t layer, const float* x, const int32_t* ids, int nt
     const int n = nt * k;
     entries_ = 0;
     int g1 = 0, g2 = 0;
-    auto take = [&](int i, int32_t item) {   // group every row of ids[i] still owned by the CPU
+    auto take = [&](int i, int32_t item) {   // group every row of ids[i] still owned by the CPU into compact output rows
         ch_->item[g1 + g2] = item;
         io.start[g1 + g2] = entries_;
         for (int j = i; j < n; ++j) {
             if (kind[j] != -1 || ids[j] != ids[i]) continue;
-            io.dst[entries_] = j;
+            dst_slot_[entries_] = j;
+            io.dst[entries_] = entries_;
             io.tok[entries_++] = j / k;
             kind[j] = -3;
         }
@@ -609,19 +619,29 @@ bool ExpertGpu::launch(int64_t layer, const float* x, const int32_t* ids, int nt
     const size_t row = (size_t) layer * (size_t) n_expert_;
     for (int i = 0; i < n; ++i)
         if (kind[i] == -1 && res_[row + (size_t) ids[i]] >= 0) { take(i, res_[row + (size_t) ids[i]]); ++g1; }
-    // Its share of the remaining misses, read over its own PCIe link (the first ones in routing order; GPU0's
-    // share is the last ones of what is left), from the layers it pinned.
+    // Its share of the remaining misses, read over its own PCIe link (prioritize misses hit by the most tokens
+    // so each PCIe blob transfer covers maximal work!), from the layers it pinned.
     if (pcie && pcie_num_ > 0 && layout.layer_offset(layer) + layout.blob_bytes(layer) * (uint64_t) n_expert_ <= pinned_) {
+        struct MissCand { int first_idx; int count; };
+        MissCand mc[cap];
         int misses = 0;
         for (int i = 0; i < n; ++i) {
             if (kind[i] != -1) continue;
             bool first = true;
-            for (int j = 0; j < i && first; ++j) first = ids[j] != ids[i];
-            misses += first;
+            for (int j = 0; j < i && first; ++j) first = (kind[j] != -1) || (ids[j] != ids[i]);
+            if (!first) continue;
+            int cnt = 0;
+            for (int j = i; j < n; ++j) if (kind[j] == -1 && ids[j] == ids[i]) ++cnt;
+            mc[misses++] = {i, cnt};
         }
         const int want = std::min(kStage, (misses * pcie_num_ + 128) >> 8);
-        for (int i = 0; i < n && g2 < want; ++i)
-            if (kind[i] == -1) { take(i, ids[i]); ++g2; }
+        if (want > 0 && misses > 0) {
+            std::stable_sort(mc, mc + misses, [](const MissCand& a, const MissCand& b) { return a.count > b.count; });
+            for (int m = 0; m < misses && g2 < want; ++m) {
+                const int idx = mc[m].first_idx;
+                if (kind[idx] == -1) { take(idx, ids[idx]); ++g2; }
+            }
+        }
     }
     if (!entries_) return false;
     io.start[g1 + g2] = entries_;
@@ -675,9 +695,8 @@ void ExpertGpu::finish(ExpertDispatch& dispatch, const float* x, const int32_t* 
     std::string err;
     const EgpuIo& io = ch_->io;
     if (wait(err)) {
-        for (int i = 0; i < entries_; ++i) {   // only this tier's rows: the rest of `out` is the CPU's
-            const size_t offset = (size_t) io.dst[i] * width;
-            std::memcpy(out + offset, io.out + offset, width * sizeof(float));
+        for (int i = 0; i < entries_; ++i) {   // only this tier's rows: compact io.out[i] -> out[dst_slot_[i]]
+            std::memcpy(out + (size_t) dst_slot_[i] * width, io.out + (size_t) i * width, width * sizeof(float));
         }
         return;
     }
@@ -686,7 +705,7 @@ void ExpertGpu::finish(ExpertDispatch& dispatch, const float* x, const int32_t* 
     using namespace strata::kernels::cpu;
     const auto& layout = expert_layout();
     for (int i = 0; i < entries_; ++i) {
-        const int row = io.dst[i];
+        const int row = dst_slot_[i];
         const uint8_t* blob = dispatch.src->blob(dispatch.layers, ids[row]);
         if (!blob) { dispatch.failed = true; dispatch.fail = "expert GPU fallback has no blob"; return; }
         ActQ act;

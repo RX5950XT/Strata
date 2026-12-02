@@ -2608,18 +2608,18 @@ class StrataEngine:
     TURN_ID = 248045        # <|im_start|>: the engine's default --turn-token (its turn checkpoint sits at the last one)
 
     def _slot_agree(self, b: int, prompt: list[int], agreed: dict) -> int:
-        """How many leading tokens slot b's held stream and the prompt share (slice compares: streams reach 100k
-        tokens); `agreed` keeps the answers of one decision."""
+        """How many leading tokens slot b's held stream and the prompt share; `agreed` keeps the answers of one decision."""
         if b not in agreed:
             h = self.slot_held[b]
-            lo, hi = 0, min(len(h), len(prompt))
-            while lo < hi:
-                mid = (lo + hi + 1) // 2
-                if h[:mid] == prompt[:mid]:
-                    lo = mid
-                else:
-                    hi = mid - 1
-            agreed[b] = lo
+            n = min(len(h), len(prompt))
+            # Compare in small fixed blocks (4096) instead of O(N log N) full-prefix slice copies under slot_cv.
+            step = 4096
+            pos = 0
+            while pos + step <= n and h[pos:pos + step] == prompt[pos:pos + step]:
+                pos += step
+            while pos < n and h[pos] == prompt[pos]:
+                pos += 1
+            agreed[b] = pos
         return agreed[b]
 
     def _slot_prefix(self, b: int, prompt: list[int], agreed: dict) -> int:
@@ -2632,7 +2632,7 @@ class StrataEngine:
         h = self.slot_held[b]
         if not h:
             return 0
-        if len(h) < len(prompt) and prompt[:len(h)] == h:
+        if len(h) < len(prompt) and self._slot_agree(b, prompt, agreed) == len(h):
             return len(h)
         if getattr(self, "inkling_engine", False):
             # the engine's prompt-end checkpoint: the previous prompt but its last token (ink_serve.h prompt_ckpt_prefix)
@@ -2641,10 +2641,15 @@ class StrataEngine:
             if n >= 1 and len(prompt) > n and prompt[:n] == ck[:n]:
                 return n
             return 0
-        if self.TURN_ID not in h:
+        turn_id = self.TURN_ID
+        last = -1
+        for idx in range(len(h) - 1, -1, -1):
+            if h[idx] == turn_id:
+                last = idx
+                break
+        if last < 0:
             return 0
         lo = self._slot_agree(b, prompt, agreed)
-        last = len(h) - 1 - h[::-1].index(self.TURN_ID)
         if 0 < last < len(prompt) and last <= lo:
             return last
         # a branch: the same history with the last question replaced agrees with the held stream only up to an
@@ -2654,10 +2659,14 @@ class StrataEngine:
         i = min(lo, len(prompt) - 1, last - 1)
         if i < self.BRANCH_BOUNDARY_MIN:
             return 0
-        window = h[self.BRANCH_BOUNDARY_MIN:i + 1]
-        if self.TURN_ID not in window:
+        found = -1
+        for idx in range(i, self.BRANCH_BOUNDARY_MIN - 1, -1):
+            if h[idx] == turn_id:
+                found = idx
+                break
+        if found < 0:
             return 0
-        i -= window[::-1].index(self.TURN_ID)
+        i = found
         # a boundary every other held conversation shares as well (the system prompt and tools of one client) says
         # nothing about whose it is: the old order (an empty slot, then the least recent one) keeps all chats
         if not any(self._slot_agree(c, prompt, agreed) < i for c in range(self.batch) if c != b and self.slot_held[c]):
@@ -7282,6 +7291,7 @@ def make_handler(svc: Service):
     class Handler(BaseHTTPRequestHandler):
         timeout = PEER_STALL_S
         protocol_version = "HTTP/1.0"                       # SSE ends by closing the connection
+        disable_nagle_algorithm = True                      # TCP_NODELAY: avoid 40-200 ms Nagle/Delayed-ACK stalls on SSE flushes
 
         record = None                                       # #332: this request's monitor record, if kept
         watch_done = None                                   # #430 #431: stops this request's disconnect watcher
@@ -7526,9 +7536,9 @@ def make_handler(svc: Service):
                 obj = {"type": "error", **obj, "error": error, "request_id": request_id}
                 headers = {**(headers or {}), "request-id": request_id}
             if self.record is not None:
+                raw = json.dumps(obj, ensure_ascii=False, indent=2)
                 with svc.status_lock:
                     self.record["http_status"] = code
-                    raw = json.dumps(obj, ensure_ascii=False, indent=2)
                     self.record.update(response=raw[:262144], response_truncated=len(raw) > 262144)
                     for key in ("error", "usage", "timings"):
                         if key in obj:

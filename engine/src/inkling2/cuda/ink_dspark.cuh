@@ -37,7 +37,7 @@ __global__ void __launch_bounds__(128) k_dspark_rmsnorm_rope(
 
     // NeoX half-split RoPE: pairs (d, d + 64) for d in 0..63
     if (d < 64) {
-        const float freq = 1.0f / powf(theta, (float)(2 * d) * (1.0f / (float)kInkHeadDim));
+        const float freq = __expf(-logf(theta) * (float)(2 * d) * (1.0f / (float)kInkHeadDim));
         const float ang = (float)pos_arr[m] * freq;
         float s_val, c_val;
         __sincosf(ang, &s_val, &c_val);
@@ -561,16 +561,52 @@ __global__ void __launch_bounds__(256) k_dspark_markov_prep(
     }
 }
 
-__global__ void __launch_bounds__(256) k_dspark_markov_gru_upd(
-    const float* __restrict__ proj,  // [768]
-    const float* __restrict__ rp_b,  // [768]
-    float* __restrict__ state,       // [256] in/out
-    float* __restrict__ lat_out) {   // [256]
+__global__ void __launch_bounds__(256) k_dspark_gather_ctx(
+    const float* __restrict__ f_rnn_base,
+    int f_cap,
+    const int32_t* __restrict__ apos_ptr,
+    float* __restrict__ out_ctx) {
+    const int apos = *apos_ptr;
+    const float* ctx = f_rnn_base + (size_t)((apos > 0 ? (apos - 1) : 0) % f_cap) * kInkHidden;
+    for (int d = threadIdx.x; d < kInkHidden; d += 256) out_ctx[d] = ctx[d];
+}
+
+__global__ void __launch_bounds__(256) k_dspark_markov_prep_st(
+    const int32_t* __restrict__ prev_tok_ptr,
+    const float* __restrict__ state,      // [256]
+    const uint8_t* __restrict__ mw1_raw, int mw1_fmt,
+    float* __restrict__ st_out) {         // [512]
     constexpr int R = kInkMarkovRank;
     const int tid = threadIdx.x;
-    const float p0 = proj[tid]         + rp_b[tid];
-    const float p1 = proj[R + tid]     + rp_b[R + tid];
-    const float p2 = proj[2 * R + tid] + rp_b[2 * R + tid];
+    const int32_t pt = *prev_tok_ptr;
+    st_out[tid] = state[tid];
+    float mv = 0.0f;
+    if (mw1_fmt == FMT_BF16) mv = bf16_to_f32(reinterpret_cast<const uint16_t*>(mw1_raw)[(size_t)pt * R + tid]);
+    else if (mw1_fmt == FMT_F32) mv = reinterpret_cast<const float*>(mw1_raw)[(size_t)pt * R + tid];
+    else {
+        const float sc = reinterpret_cast<const float*>(mw1_raw)[pt];
+        mv = (float)reinterpret_cast<const int8_t*>(mw1_raw + (size_t)kInkVocabPad * 4)[(size_t)pt * R + tid] * sc;
+    }
+    st_out[R + tid] = mv;
+}
+
+__global__ void __launch_bounds__(256) k_dspark_markov_gru_upd(
+    const float* __restrict__ proj,     // [768]
+    const float* __restrict__ rp_b,     // [768]
+    const float* __restrict__ pre_ctx,  // [768] nullable
+    const float* __restrict__ pre_hid,  // [768] nullable
+    float* __restrict__ state,          // [256] in/out
+    float* __restrict__ lat_out) {      // [256]
+    constexpr int R = kInkMarkovRank;
+    const int tid = threadIdx.x;
+    float p0 = proj[tid]         + rp_b[tid];
+    float p1 = proj[R + tid]     + rp_b[R + tid];
+    float p2 = proj[2 * R + tid] + rp_b[2 * R + tid];
+    if (pre_ctx) {
+        p0 += pre_ctx[tid]         + pre_hid[tid];
+        p1 += pre_ctx[R + tid]     + pre_hid[R + tid];
+        p2 += pre_ctx[2 * R + tid] + pre_hid[2 * R + tid];
+    }
     const float g = 1.0f / (1.0f + __expf(-p0));
     const float cand = tanhf(p1);
     state[tid] = cand + g * (state[tid] - cand);
@@ -658,21 +694,55 @@ __global__ void __launch_bounds__(256) k_dspark_top2_reduce(
     int K_cand,
     int32_t* __restrict__ out_top2_ids,
     float* __restrict__ out_top2_probs) {
-    if (threadIdx.x != 0) return;
-    float b1 = -3e38f, b2 = -3e38f;
-    int32_t i1 = 0, i2 = 0;
-    for (int k = 0; k < K_cand; ++k) {
-        const float v = cand_scores[k];
-        const int32_t id = cand_ids[k];
+    const int tid = threadIdx.x;
+    const int warp = tid >> 5;
+    const int lane = tid & 31;
+    auto push2 = [](float& b1, int32_t& i1, float& b2, int32_t& i2, float v, int32_t id) {
         if (v > b1 || (v == b1 && id < i1)) { b2 = b1; i2 = i1; b1 = v; i1 = id; }
         else if (v > b2 || (v == b2 && id < i2)) { b2 = v; i2 = id; }
+    };
+    float b1 = -3e38f, b2 = -3e38f;
+    int32_t i1 = 0, i2 = 0;
+    for (int k = tid; k < K_cand; k += 256) {
+        push2(b1, i1, b2, i2, cand_scores[k], cand_ids[k]);
     }
+#pragma unroll
+    for (int off = 16; off > 0; off >>= 1) {
+        const float ob1 = __shfl_down_sync(0xffffffffu, b1, off);
+        const int32_t oi1 = __shfl_down_sync(0xffffffffu, i1, off);
+        const float ob2 = __shfl_down_sync(0xffffffffu, b2, off);
+        const int32_t oi2 = __shfl_down_sync(0xffffffffu, i2, off);
+        if (ob1 > -2e38f) push2(b1, i1, b2, i2, ob1, oi1);
+        if (ob2 > -2e38f) push2(b1, i1, b2, i2, ob2, oi2);
+    }
+    __shared__ float s_b1[8], s_b2[8], sh[8];
+    __shared__ int32_t s_i1[8], s_i2[8];
+    if (lane == 0) {
+        s_b1[warp] = b1; s_i1[warp] = i1;
+        s_b2[warp] = b2; s_i2[warp] = i2;
+    }
+    __syncthreads();
+    if (tid == 0) {
+        float gb1 = -3e38f, gb2 = -3e38f;
+        int32_t gi1 = 0, gi2 = 0;
+        for (int w = 0; w < 8; ++w) {
+            if (s_b1[w] > -2e38f) push2(gb1, gi1, gb2, gi2, s_b1[w], s_i1[w]);
+            if (s_b2[w] > -2e38f) push2(gb1, gi1, gb2, gi2, s_b2[w], s_i2[w]);
+        }
+        s_b1[0] = gb1; s_i1[0] = gi1;
+        s_b2[0] = gb2; s_i2[0] = gi2;
+    }
+    __syncthreads();
+    const float best1 = s_b1[0];
     float z = 0.0f;
-    for (int k = 0; k < K_cand; ++k) z += expf(cand_scores[k] - b1);
-    out_top2_ids[0] = i1;
-    out_top2_ids[1] = i2;
-    out_top2_probs[0] = 1.0f / z;
-    out_top2_probs[1] = expf(b2 - b1) / z;
+    for (int k = tid; k < K_cand; k += 256) z += expf(cand_scores[k] - best1);
+    z = block_sum(z, sh);
+    if (tid == 0) {
+        out_top2_ids[0] = s_i1[0];
+        out_top2_ids[1] = s_i2[0];
+        out_top2_probs[0] = 1.0f / z;
+        out_top2_probs[1] = expf(s_b2[0] - best1) / z;
+    }
 }
 
 // ============================================================================
@@ -747,9 +817,34 @@ __global__ void __launch_bounds__(256) k_dspark_markov_prep_batch(
     }
 }
 
+__global__ void __launch_bounds__(256) k_dspark_markov_prep_st_batch(
+    const int32_t* __restrict__ prev_toks, // [nw]
+    const float* __restrict__ states,      // [nw, 256]
+    const uint8_t* __restrict__ mw1_raw, int mw1_fmt,
+    float* __restrict__ st_out,            // [nw, 512]
+    int nw) {
+    constexpr int R = kInkMarkovRank;
+    const int b = blockIdx.x;
+    if (b >= nw) return;
+    const int tid = threadIdx.x;
+    const int32_t pt = prev_toks[b];
+    float* so = st_out + (size_t)b * (2 * R);
+    so[tid] = states[(size_t)b * R + tid];
+    float mv = 0.0f;
+    if (mw1_fmt == FMT_BF16) mv = bf16_to_f32(reinterpret_cast<const uint16_t*>(mw1_raw)[(size_t)pt * R + tid]);
+    else if (mw1_fmt == FMT_F32) mv = reinterpret_cast<const float*>(mw1_raw)[(size_t)pt * R + tid];
+    else {
+        const float sc = reinterpret_cast<const float*>(mw1_raw)[pt];
+        mv = (float)reinterpret_cast<const int8_t*>(mw1_raw + (size_t)kInkVocabPad * 4)[(size_t)pt * R + tid] * sc;
+    }
+    so[R + tid] = mv;
+}
+
 __global__ void __launch_bounds__(256) k_dspark_markov_gru_upd_batch(
     const float* __restrict__ proj,       // [nw, 768]
     const float* __restrict__ rp_b,       // [768]
+    const float* __restrict__ pre_ctx,    // [768] nullable
+    const float* __restrict__ pre_hid,    // [768] nullable
     const float* __restrict__ state_in,   // [nw, 256]
     float* __restrict__ state_next,       // [nw, 256]
     float* __restrict__ lat_out,          // [nw, 256]
@@ -759,9 +854,14 @@ __global__ void __launch_bounds__(256) k_dspark_markov_gru_upd_batch(
     if (b >= nw) return;
     const int tid = threadIdx.x;
     const float* pr = proj + (size_t)b * (3 * R);
-    const float p0 = pr[tid]         + rp_b[tid];
-    const float p1 = pr[R + tid]     + rp_b[R + tid];
-    const float p2 = pr[2 * R + tid] + rp_b[2 * R + tid];
+    float p0 = pr[tid]         + rp_b[tid];
+    float p1 = pr[R + tid]     + rp_b[R + tid];
+    float p2 = pr[2 * R + tid] + rp_b[2 * R + tid];
+    if (pre_ctx) {
+        p0 += pre_ctx[tid]         + pre_hid[tid];
+        p1 += pre_ctx[R + tid]     + pre_hid[R + tid];
+        p2 += pre_ctx[2 * R + tid] + pre_hid[2 * R + tid];
+    }
     const float g = 1.0f / (1.0f + __expf(-p0));
     const float cand = tanhf(p1);
     const float st_old = state_in[(size_t)b * R + tid];
@@ -1069,6 +1169,11 @@ struct InkDSpark {
     float   *d_rnn_lat_b = nullptr;       // [4, 256]
     float   *d_corr_b = nullptr;          // [4, 2304]
     float   *d_cand_scores_b = nullptr;   // [4, K_cand]
+    // Pre-computed decomposed rnn_proj buffers (cuts 7x5120 -> 1x2304 + 7x2304 + 7x512 -> 4.4x less bandwidth!)
+    float   *d_rnn_ctx_in = nullptr;      // [2304]
+    float   *d_rnn_pre_ctx = nullptr;     // [768]
+    float   *d_rnn_pre_hid = nullptr;     // [7, 768]
+    float   *d_rnn_st_in = nullptr;       // [4, 512]
     int32_t *d_pool_tok = nullptr;        // [64]
     int8_t  *d_pool_parent = nullptr;     // [64]
     uint8_t *d_pool_depth = nullptr;      // [64]
@@ -1158,6 +1263,10 @@ struct InkDSpark {
         d_rnn_lat_b       = dalloc<float>((size_t)kInkMaxBeam * kInkMarkovRank);
         d_corr_b          = dalloc<float>((size_t)kInkMaxBeam * kInkHidden);
         d_cand_scores_b   = dalloc<float>((size_t)kInkMaxBeam * K_cand);
+        d_rnn_ctx_in      = dalloc<float>(kInkHidden);
+        d_rnn_pre_ctx     = dalloc<float>(3 * kInkMarkovRank);
+        d_rnn_pre_hid     = dalloc<float>(7ull * 3 * kInkMarkovRank);
+        d_rnn_st_in       = dalloc<float>((size_t)kInkMaxBeam * 2 * kInkMarkovRank);
         d_pool_tok        = dalloc<int32_t>(kInkBeamPoolCap);
         d_pool_parent     = dalloc<int8_t>(kInkBeamPoolCap);
         d_pool_depth      = dalloc<uint8_t>(kInkBeamPoolCap);
@@ -1295,8 +1404,9 @@ struct InkDSpark {
     }
 
     // Fast cuBLAS BF16 (sm_80+) or FP16 (sm_70/75) Tensor Core linear for DSpark!
-    void dspark_gemm_bf16(const uint16_t* W16, const float* X, float* Y, int B, int N, int K, bool reuse_x = false) {
+    void dspark_gemm_bf16(const uint16_t* W16, const float* X, float* Y, int B, int N, int K, bool reuse_x = false, int ldW = 0) {
         const float a = 1.0f, b = 0.0f;
+        const int w_ld = (ldW > 0) ? ldW : K;
         if (cache_is_fp16) {
             __half* x_fp16 = reinterpret_cast<__half*>(r.d_x_bf16);
             if (!reuse_x) {
@@ -1305,7 +1415,7 @@ struct InkDSpark {
             }
             INK_CUBLAS_CK(cublasGemmEx(
                 r.cublas, CUBLAS_OP_T, CUBLAS_OP_N, N, B, K, &a,
-                W16, CUDA_R_16F, K, x_fp16, CUDA_R_16F, K, &b,
+                W16, CUDA_R_16F, w_ld, x_fp16, CUDA_R_16F, K, &b,
                 Y, CUDA_R_32F, N, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT_TENSOR_OP));
         } else {
             if (!reuse_x) {
@@ -1314,9 +1424,19 @@ struct InkDSpark {
             }
             INK_CUBLAS_CK(cublasGemmEx(
                 r.cublas, CUBLAS_OP_T, CUBLAS_OP_N, N, B, K, &a,
-                W16, CUDA_R_16BF, K, r.d_x_bf16, CUDA_R_16BF, K, &b,
+                W16, CUDA_R_16BF, w_ld, r.d_x_bf16, CUDA_R_16BF, K, &b,
                 Y, CUDA_R_32F, N, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT_TENSOR_OP));
         }
+    }
+
+    const uint16_t* get_dspark_w16(const std::string& wn) const {
+        if (m.sm_cc < 70) return nullptr;
+        auto it = bf16_cache.find(wn);
+        if (it != bf16_cache.end()) return it->second;
+        const auto& ti = m.tinfo(wn);
+        if (!cache_is_fp16 && ti.fmt == FMT_BF16)
+            return reinterpret_cast<const uint16_t*>(m.d_trunk + ti.off);
+        return nullptr;
     }
 
     void dspark_linear_b8(const std::string& wn, const float* X, float* Y, int B, bool reuse_x = false) {
@@ -1404,9 +1524,10 @@ struct InkDSpark {
                 d_q, (const float*)m.trunk_ptr(p + ".self_attn.q_norm.weight"), d_pos, m.man.c.dspark_rope_theta, B, kInkHeads);
             k_dspark_rmsnorm_rope<<<dim3(kInkKVHeads, B), 128, 0, r.st>>>(
                 d_k, (const float*)m.trunk_ptr(p + ".self_attn.k_norm.weight"), d_pos, m.man.c.dspark_rope_theta, B, kInkKVHeads);
-            if (d_tc_po && m.man.c.dspark_is_swa[il] == 0 && ctx_cap[il] == max_ctx) {
+            if (d_tc_po) {
                 ink_dspark_attn_tc(r.st, d_q, d_k, d_v, d_ctx_k[il], d_ctx_v[il], ctx_cap[il], d_apos, B,
-                                   d_tc_pm, d_tc_pl, d_tc_po, d_attn_out);
+                                   d_tc_pm, d_tc_pl, d_tc_po, d_attn_out,
+                                   m.man.c.dspark_is_swa[il] != 0, m.man.c.dspark_swa_win);
             } else
             k_dspark_block_attn<<<dim3(kInkHeads, B), 128, 0, r.st>>>(
                 d_q, d_k, d_v, d_ctx_k[il], d_ctx_v[il], d_apos,
@@ -1472,16 +1593,34 @@ struct InkDSpark {
         const auto& ti_hob = m.tinfo("dspark.markov_head.hidden_out.bias");
         const auto& ti_un  = m.tinfo("model.llm.unembed.weight");
         const bool use_dp4a_cand = (m.unembed_screen.ready && (m.sm_cc == 61 || m.sm_cc >= 75));
+        constexpr int R = kInkMarkovRank;
+        constexpr int J_RNN = 2 * R + 2 * kInkHidden;
+        const uint16_t* W_rn16 = get_dspark_w16("dspark.markov_head.rnn_proj.weight");
+        if (W_rn16) {
+            k_dspark_gather_ctx<<<1, 256, 0, r.st>>>(d_f_rnn, f_cap, d_apos, d_rnn_ctx_in);
+            dspark_gemm_bf16(W_rn16 + (2 * R + kInkHidden), d_rnn_ctx_in, d_rnn_pre_ctx, 1, 3 * R, kInkHidden, false, J_RNN);
+            dspark_gemm_bf16(W_rn16 + (2 * R), d_cur + kInkHidden, d_rnn_pre_hid, 7, 3 * R, kInkHidden, false, J_RNN);
+        }
 
         const int32_t* prev_ptr = d_anchor_id;
         for (int s = 0; s < 7; ++s) {
             const float* hs = d_cur + (size_t)(s + 1) * kInkHidden;
-            k_dspark_markov_prep<<<1, 256, 0, r.st>>>(
-                prev_ptr, d_rnn_state, hs, d_f_rnn, f_cap, d_apos,
-                m.d_trunk + ti_mw1.off, ti_mw1.fmt, d_rnn_joint);
-            dspark_linear_b8("dspark.markov_head.rnn_proj.weight", d_rnn_joint, d_rnn_proj, 1);
-            k_dspark_markov_gru_upd<<<1, 256, 0, r.st>>>(
-                d_rnn_proj, (const float*)(m.d_trunk + ti_rpb.off), d_rnn_state, d_rnn_lat);
+            if (W_rn16) {
+                k_dspark_markov_prep_st<<<1, 256, 0, r.st>>>(
+                    prev_ptr, d_rnn_state, m.d_trunk + ti_mw1.off, ti_mw1.fmt, d_rnn_st_in);
+                dspark_gemm_bf16(W_rn16, d_rnn_st_in, d_rnn_proj, 1, 3 * R, 2 * R, false, J_RNN);
+                k_dspark_markov_gru_upd<<<1, 256, 0, r.st>>>(
+                    d_rnn_proj, (const float*)(m.d_trunk + ti_rpb.off),
+                    d_rnn_pre_ctx, d_rnn_pre_hid + (size_t)s * (3 * R), d_rnn_state, d_rnn_lat);
+            } else {
+                k_dspark_markov_prep<<<1, 256, 0, r.st>>>(
+                    prev_ptr, d_rnn_state, hs, d_f_rnn, f_cap, d_apos,
+                    m.d_trunk + ti_mw1.off, ti_mw1.fmt, d_rnn_joint);
+                dspark_linear_b8("dspark.markov_head.rnn_proj.weight", d_rnn_joint, d_rnn_proj, 1);
+                k_dspark_markov_gru_upd<<<1, 256, 0, r.st>>>(
+                    d_rnn_proj, (const float*)(m.d_trunk + ti_rpb.off),
+                    nullptr, nullptr, d_rnn_state, d_rnn_lat);
+            }
             dspark_linear_b8("dspark.markov_head.hidden_out.weight", d_rnn_lat, d_corr, 1);
             k_dspark_add_bias_and_h<<<(kInkHidden + 255) / 256, 256, 0, r.st>>>(
                 d_corr, (const float*)(m.d_trunk + ti_hob.off), hs, m.unembed_screen.ready);
@@ -1517,16 +1656,36 @@ struct InkDSpark {
             d_anchor_id, d_beam_state, d_beam_prev_tok, d_beam_logp, d_beam_node,
             d_pool_tok, d_pool_parent, d_pool_depth, d_pool_logp, d_pool_cnt);
 
+        constexpr int R = kInkMarkovRank;
+        constexpr int J_RNN = 2 * R + 2 * kInkHidden;
+        const uint16_t* W_rn16 = get_dspark_w16("dspark.markov_head.rnn_proj.weight");
+        if (W_rn16) {
+            k_dspark_gather_ctx<<<1, 256, 0, r.st>>>(d_f_rnn, f_cap, d_apos, d_rnn_ctx_in);
+            dspark_gemm_bf16(W_rn16 + (2 * R + kInkHidden), d_rnn_ctx_in, d_rnn_pre_ctx, 1, 3 * R, kInkHidden, false, J_RNN);
+            dspark_gemm_bf16(W_rn16 + (2 * R), d_cur + kInkHidden, d_rnn_pre_hid, 7, 3 * R, kInkHidden, false, J_RNN);
+        }
+
         for (int s = 0; s < 7; ++s) {
             const int nw = (s == 0) ? 1 : beam_w;
             const float* hs = d_cur + (size_t)(s + 1) * kInkHidden;
-            k_dspark_markov_prep_batch<<<nw, 256, 0, r.st>>>(
-                d_beam_prev_tok, d_beam_state, hs, d_f_rnn, f_cap, d_apos,
-                m.d_trunk + ti_mw1.off, ti_mw1.fmt, d_rnn_joint_b, nw);
-            dspark_linear_b8("dspark.markov_head.rnn_proj.weight", d_rnn_joint_b, d_rnn_proj_b, nw);
-            k_dspark_markov_gru_upd_batch<<<nw, 256, 0, r.st>>>(
-                d_rnn_proj_b, (const float*)(m.d_trunk + ti_rpb.off),
-                d_beam_state, d_beam_state_next, d_rnn_lat_b, nw);
+            if (W_rn16) {
+                k_dspark_markov_prep_st_batch<<<nw, 256, 0, r.st>>>(
+                    d_beam_prev_tok, d_beam_state, m.d_trunk + ti_mw1.off, ti_mw1.fmt, d_rnn_st_in, nw);
+                dspark_gemm_bf16(W_rn16, d_rnn_st_in, d_rnn_proj_b, nw, 3 * R, 2 * R, false, J_RNN);
+                k_dspark_markov_gru_upd_batch<<<nw, 256, 0, r.st>>>(
+                    d_rnn_proj_b, (const float*)(m.d_trunk + ti_rpb.off),
+                    d_rnn_pre_ctx, d_rnn_pre_hid + (size_t)s * (3 * R),
+                    d_beam_state, d_beam_state_next, d_rnn_lat_b, nw);
+            } else {
+                k_dspark_markov_prep_batch<<<nw, 256, 0, r.st>>>(
+                    d_beam_prev_tok, d_beam_state, hs, d_f_rnn, f_cap, d_apos,
+                    m.d_trunk + ti_mw1.off, ti_mw1.fmt, d_rnn_joint_b, nw);
+                dspark_linear_b8("dspark.markov_head.rnn_proj.weight", d_rnn_joint_b, d_rnn_proj_b, nw);
+                k_dspark_markov_gru_upd_batch<<<nw, 256, 0, r.st>>>(
+                    d_rnn_proj_b, (const float*)(m.d_trunk + ti_rpb.off),
+                    nullptr, nullptr,
+                    d_beam_state, d_beam_state_next, d_rnn_lat_b, nw);
+            }
             dspark_linear_b8("dspark.markov_head.hidden_out.weight", d_rnn_lat_b, d_corr_b, nw);
             k_dspark_add_bias_and_h_batch<<<dim3((kInkHidden + 255) / 256, nw), 256, 0, r.st>>>(
                 d_corr_b, (const float*)(m.d_trunk + ti_hob.off), hs, m.unembed_screen.ready, nw);
@@ -1699,6 +1858,7 @@ struct InkDSpark {
         fr(d_top2_ids); fr(d_top2_probs);
         fr(d_beam_state); fr(d_beam_state_next); fr(d_beam_prev_tok); fr(d_beam_logp); fr(d_beam_node);
         fr(d_rnn_joint_b); fr(d_rnn_proj_b); fr(d_rnn_lat_b); fr(d_corr_b); fr(d_cand_scores_b);
+        fr(d_rnn_ctx_in); fr(d_rnn_pre_ctx); fr(d_rnn_pre_hid); fr(d_rnn_st_in);
         fr(d_pool_tok); fr(d_pool_parent); fr(d_pool_depth); fr(d_pool_logp); fr(d_pool_cnt);
         if (h_top2_ids) { cudaFreeHost(h_top2_ids); h_top2_ids = nullptr; }
         if (h_top2_probs) { cudaFreeHost(h_top2_probs); h_top2_probs = nullptr; }

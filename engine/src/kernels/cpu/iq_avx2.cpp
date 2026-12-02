@@ -208,7 +208,7 @@ template <> struct Fmt32<16> {   // IQ2_XXS: d, qs[32] u16
                               (long long) iq2xxs_grid[(w0 >> 8) & 255], (long long) iq2xxs_grid[w0 & 255]);
         sgn = _mm256_set_epi64x((long long) even_signs.v[(w1 >> 21) & 127], (long long) even_signs.v[(w1 >> 14) & 127],
                                 (long long) even_signs.v[(w1 >> 7) & 127], (long long) even_signs.v[w1 & 127]);
-        sc = sc32(2 * (int) (w1 >> 28) + 1);
+        sc = scale_vec(scale_vecs.s32[w1 >> 28]);
     }
 };
 
@@ -253,7 +253,7 @@ template <> struct Fmt32<18> {   // IQ3_XXS: d, qs[64] grid bytes, 8 x u32 (4 x 
         const uint32_t w = u32(b + 2 + 64 + 8 * j + 4 * half);
         sgn = _mm256_set_epi64x((long long) even_signs.v[(w >> 21) & 127], (long long) even_signs.v[(w >> 14) & 127],
                                 (long long) even_signs.v[(w >> 7) & 127], (long long) even_signs.v[w & 127]);
-        sc = sc32(2 * (int) (w >> 28) + 1);
+        sc = scale_vec(scale_vecs.s32[w >> 28]);
     }
 };
 

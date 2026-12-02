@@ -121,6 +121,8 @@ __device__ __forceinline__ void pffl_store(const PfFlStage<FP8>& s, unsigned cha
                 w[e] = pffl_pack<F16>(e4m3_to_f32(b[2 * e]) * s.sc[i], e4m3_to_f32(b[2 * e + 1]) * s.sc[i]);
             *reinterpret_cast<uint4*>(dst + pffl_off(j, 2 * part))     = make_uint4(w[0], w[1], w[2], w[3]);
             *reinterpret_cast<uint4*>(dst + pffl_off(j, 2 * part + 1)) = make_uint4(w[4], w[5], w[6], w[7]);
+        } else if constexpr (F16) {
+            *reinterpret_cast<uint4*>(dst + pffl_off(j, part)) = s.raw[i];
         } else {
             const __half2* h = reinterpret_cast<const __half2*>(&s.raw[i]);
             uint32_t w[4];
