@@ -1,4 +1,4 @@
-# 全引擎推論加速全面優化（12/02，分支 `perf/engine-speedup-sweep`，未併回 main）
+# 全引擎推論加速全面優化（12/02，已併進 main 並 push，分支已刪）
 
 - [x] **Inkling 引擎**（`engine/src/inkling2/cuda/`）：FP16 KV Tensor Core 解碼＋DSpark SWA Tensor Core＋`rnn_proj` 權重拆解（55→12.6 MB）、`RemoteAttn` 省去非樹欄位與 `gate` PCIe 傳輸、64/2048-CTA 門鈴拆成 1-CTA 等待、`d_ctrl_cat` 寫入前置＋17 次 D2D 改指標交換、`MT=12/16` unembed、`ink_hybrid.cuh` AVX2 雙列共享輸入與 F16C/cache-line 對齊、`ws_pad` 校準。
 - [x] **主引擎**（`engine/src/`）：`iq_avx2_rows.inl` 多累加器＋gate/up 雙列共享輸入、`iq_avx2.cpp` LUT scale、`q2_avx2.cpp` AVX2 打包、`pool.cpp` `wstate_` 64B 對齊＋mode 7 支援 Q2_0（消 48 道屏障與單核量化）、`expert_gpu.cpp` 拿掉 `warm()`／`_mm_pause()`／壓縮 D2H／依命中數排程、`generate.cpp` WDDM flush＋修 `usage_snap`、`router_top10.cu` CUDA 啟用 bit-exact fast kernel、`mtp.cpp` 去重複量化、`qsa_select.cu` 提出不變載入。
@@ -6,7 +6,7 @@
 - [x] **雙卡重測（12/02 下午，背景清空：AxonDeck 吃 5060 Ti 54%、其他 agent 吃 CPU 都先暫停）**：上午那批數字作廢（測時 5060 Ti 被占用，4K 只量到 801 ppts／54 tok/s，實際約 2,800／103）。`--bench` 新舊 ABBA 交錯各 2 次。Inkling SQ-10 雙卡 200K 設定（`--kv fp8 --kv-gpu 1 --chunk 2048`，生成 128）：讀 prompt 4K/64K/128K/200K 2,781→2,838、2,706→2,765、2,415→2,470、1,916→1,955（+2%）；解碼 104.4→103.0、54.4→53.9、99.1→98.1、42.2→42.3（持平）。SC117 雙卡（設定檔參數、合成 token）：讀 prompt 64K/128K/200K 1,297／1,259／1,210 新舊相同；解碼 61.9→63.1、61.5→63.8、62.0→62.9 tok/s。
 - [x] **修 Inkling 長文解碼變慢**：`ink_dec_tc.cuh` 把讀 V 挪到 QKᵀ 之後，K、V 不能一起讀，長文解碼慢 4–6%（200K 42.2→39.5）。已改回同時讀，`--selfcheck` 過，engine-local 已換修正版。
 - [x] **部署與線上驗證**：舊版備份為 `*-pre-perf.exe`，新版已部署到 `engine-local/`；8080 埠 SQ-10 伺服器已重啟並經 `/v1/chat/completions` 實答通過。
-- [ ] 未做：HIP／SYCL／Metal 未編譯；分支 `perf/engine-speedup-sweep` 尚未併回 `main` 或 push。
+- [ ] 未做：HIP／SYCL／Metal 未編譯。
 
 # Inkling CPU 算主記憶體專家提速（12/02，已併進 main 並 push，分支已刪）
 
