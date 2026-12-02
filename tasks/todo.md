@@ -3,8 +3,9 @@
 - [x] **Inkling 引擎**（`engine/src/inkling2/cuda/`）：FP16 KV Tensor Core 解碼＋DSpark SWA Tensor Core＋`rnn_proj` 權重拆解（55→12.6 MB）、`RemoteAttn` 省去非樹欄位與 `gate` PCIe 傳輸、64/2048-CTA 門鈴拆成 1-CTA 等待、`d_ctrl_cat` 寫入前置＋17 次 D2D 改指標交換、`MT=12/16` unembed、`ink_hybrid.cuh` AVX2 雙列共享輸入與 F16C/cache-line 對齊、`ws_pad` 校準。
 - [x] **主引擎**（`engine/src/`）：`iq_avx2_rows.inl` 多累加器＋gate/up 雙列共享輸入、`iq_avx2.cpp` LUT scale、`q2_avx2.cpp` AVX2 打包、`pool.cpp` `wstate_` 64B 對齊＋mode 7 支援 Q2_0（消 48 道屏障與單核量化）、`expert_gpu.cpp` 拿掉 `warm()`／`_mm_pause()`／壓縮 D2H／依命中數排程、`generate.cpp` WDDM flush＋修 `usage_snap`、`router_top10.cu` CUDA 啟用 bit-exact fast kernel、`mtp.cpp` 去重複量化、`qsa_select.cu` 提出不變載入。
 - [x] **Python Server**（`terminal/serve/server.py`）：`_slot_agree`／`_slot_prefix` 零複製、`TCP_NODELAY`、`json.dumps` 移出 `status_lock`；260 項相關 pytest 全過。
-- [x] **實測（閒置 RTX 3060 Ti，未動 5060 Ti）**：Inkling `--selfcheck` 全過，SQ-20 無草稿 8.1→8.7（+7.4%）、SQ-10 DSpark 512/128 18.0→19.2（+6.7%）、2048/128 29.7→30.9（+4.0%）、雙卡 SQ-10 36.6→49.0 tok/s（+34%，雜湊相同）；SC117 IQ3_XXS（固定快取 300 關動態換入）96 token 逐位元一致，18.16→20.50 tok/s（+12.9%，CPU pool 81.1→70.7 ms/round）。已備份舊檔並部署到 `engine-local/`。
-- [ ] 待辦：5060 Ti 高斯潑濺結束後，由使用者決定是否重啟 8080 伺服器與補測雙卡 5060 Ti＋3060 Ti；HIP／SYCL／Metal 未編譯。
+- [x] **雙卡實測（5060 Ti + 3060 Ti）**：Inkling SQ-10 4K/256 讀 prompt 664.3→801.1 ppts（+20.6%）、解碼 46.0→54.5 tok/s（+18.5%）；SQ-10 16K/256 29.7→30.5 tok/s；SQ-15 舊版 WDDM 爆顯存當機、新版穩跑 35.7 tok/s；SC117 雙卡實戰（`--expert-gpu 1` 512/128）解碼 19.51→25.28 tok/s（+29.6%）、GPU1 耗時 1498→916 ms（-38.8%）、動態換入 254→607 個、CPU pool 32.7→20.1 ms/輪（-38.5%）。單卡 3060 Ti 固定快取 300 關換入：SC117 96 token 逐位元一致 18.16→20.50 tok/s（+12.9%）。
+- [x] **部署與線上驗證**：舊版備份為 `*-pre-perf.exe`，新版已部署到 `engine-local/`；8080 埠 SQ-10 伺服器已重啟並經 `/v1/chat/completions` 實答通過。
+- [ ] 未做：HIP／SYCL／Metal 未編譯；分支 `perf/engine-speedup-sweep` 尚未併回 `main` 或 push。
 
 # Inkling CPU 算主記憶體專家提速（12/02，已併進 main 並 push，分支已刪）
 
