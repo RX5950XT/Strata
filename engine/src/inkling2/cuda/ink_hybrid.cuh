@@ -205,15 +205,22 @@ inline float dot_mx8_row_h(const uint8_t* w, const uint8_t* sc, const float* x, 
     const float* u8 = ue8m0_lut_h();
     const int nb = cols >> 5;
 #if defined(INK_HOST_AVX2)
+    // fork: 8 E4M3 codes -> the e4m3_lut_h values in one go: s.eeee.mmm placed as FP16 s.0eeee.mmm0000000 is the value
+    // times 2^-8 (normals and subnormals alike), so x256 is exact. Code 0x7F / 0xFF (the LUT's 0) keeps only its sign.
+    (void)e4;
+    const __m128i m7f = _mm_set1_epi16(0x7F), sgn = _mm_set1_epi16(0x80);
+    const __m256 k256 = _mm256_set1_ps(256.0f);
     __m256 vsum = _mm256_setzero_ps();
     for (int b = 0; b < nb; ++b) {
         const uint8_t* wb = w + b * 32;
         const float* xb = x + b * 32;
         __m256 acc = _mm256_setzero_ps();
         for (int k = 0; k < 32; k += 8) {
-            const __m256 wf = _mm256_setr_ps(
-                e4[wb[k + 0]], e4[wb[k + 1]], e4[wb[k + 2]], e4[wb[k + 3]],
-                e4[wb[k + 4]], e4[wb[k + 5]], e4[wb[k + 6]], e4[wb[k + 7]]);
+            const __m128i c = _mm_cvtepu8_epi16(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(wb + k)));
+            const __m128i mag = _mm_and_si128(c, m7f);
+            const __m128i h = _mm_or_si128(_mm_slli_epi16(_mm_and_si128(c, sgn), 8),
+                                           _mm_slli_epi16(_mm_andnot_si128(_mm_cmpeq_epi16(mag, m7f), mag), 7));
+            const __m256 wf = _mm256_mul_ps(_mm256_cvtph_ps(h), k256);
             acc = _mm256_fmadd_ps(wf, _mm256_loadu_ps(xb + k), acc);
         }
         vsum = _mm256_fmadd_ps(acc, _mm256_set1_ps(u8[sc[b]]), vsum);
@@ -454,45 +461,167 @@ inline float dot_sk_sub64_h(const uint8_t* pl, int fmt, int g, const InkQ8_1_G64
     return 0.0f;
 }
 
-inline void eval_expert_f32_h(const InkHostExpertMeta& em, const float* x, float* y_out) noexcept {
+// fork: S2_K / S3_K rows decoded in registers (after openset-llm's ptq1-avx2: no byte-by-byte unpack through a stack
+// buffer, one reduction per 4 sub-blocks). The weights stay in the file's layout (the promotion ring copies these bytes
+// to the GPU); instead the activation is reordered once per layer to the order the decode produces. The integer sums
+// and the float expression and order are the generic dot_sk_sub64_h path's, so the output is bit-identical.
+inline bool is_sk(int fmt) noexcept { return fmt != FMT_SF4 && fmt != FMT_MX8; }
+inline bool is_sk23(int fmt) noexcept { return fmt == FMT_S2_K || fmt == FMT_S3_K; }
+
+// S2_K: plane s (bits 2s..2s+1 of byte j) is value 4j+s. S3_K: low bits of byte j, plane s, are value 8(j/2)+4(j%2)+s.
+inline void sk_permute(const InkQ8_1_G64* in, InkQ8_1_G64* out, int ng, int fmt) noexcept {
+    for (int g = 0; g < ng; ++g) {
+        out[g].d = in[g].d;
+        out[g].s = in[g].s;
+        for (int s = 0; s < 4; ++s)
+            for (int j = 0; j < 16; ++j)
+                out[g].qs[16 * s + j] = fmt == FMT_S2_K ? in[g].qs[4 * j + s] : in[g].qs[8 * (j >> 1) + 4 * (j & 1) + s];
+    }
+}
+
+#if defined(INK_HOST_AVX2)
+
+// one 64-value sub-block against the reordered activation -> 8 int32 partial sums
+template <int FMT>
+inline __m256i sk_sub64(const uint8_t* pl, int g, const int8_t* q) noexcept {
+    const __m256i m3 = _mm256_set1_epi8(3);
+    const __m256i v = _mm256_broadcastsi128_si256(_mm_loadu_si128(reinterpret_cast<const __m128i*>(pl + g * 16)));
+    __m256i a = _mm256_and_si256(_mm256_srlv_epi64(v, _mm256_setr_epi64x(0, 0, 2, 2)), m3);   // planes 0 | 1
+    __m256i b = _mm256_and_si256(_mm256_srlv_epi64(v, _mm256_setr_epi64x(4, 4, 6, 6)), m3);   // planes 2 | 3
+    if (FMT == FMT_S3_K) {   // the third bit: bit 4(j%2)+s of hp[j/2]
+        const __m256i hb = _mm256_broadcastq_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(pl + 64 + g * 8)));
+        const __m256i h = _mm256_shuffle_epi8(hb, _mm256_setr_epi8(0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7,
+                                                                   0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7));
+        const __m256i ma = _mm256_setr_epi8(1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16,
+                                            2, 32, 2, 32, 2, 32, 2, 32, 2, 32, 2, 32, 2, 32, 2, 32);
+        const __m256i mb = _mm256_setr_epi8(4, 64, 4, 64, 4, 64, 4, 64, 4, 64, 4, 64, 4, 64, 4, 64,
+                                            8, -128, 8, -128, 8, -128, 8, -128, 8, -128, 8, -128, 8, -128, 8, -128);
+        const __m256i four = _mm256_set1_epi8(4);
+        a = _mm256_or_si256(a, _mm256_and_si256(_mm256_cmpeq_epi8(_mm256_and_si256(h, ma), ma), four));
+        b = _mm256_or_si256(b, _mm256_and_si256(_mm256_cmpeq_epi8(_mm256_and_si256(h, mb), mb), four));
+    }
+    const __m256i q0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q));
+    const __m256i q1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 32));
+    // |u| <= 7, |q| <= 127: a maddubs pair is <= 1778 and two of them <= 3556, inside int16
+    const __m256i p = _mm256_add_epi16(_mm256_maddubs_epi16(a, q0), _mm256_maddubs_epi16(b, q1));
+    return _mm256_madd_epi16(p, _mm256_set1_epi16(1));
+}
+
+// the 4 sub-block sums of one superblock, in order
+template <int FMT>
+inline void sk_sb4(const uint8_t* blk, const InkQ8_1_G64* x0, const InkQ8_1_G64* x1, const InkQ8_1_G64* x2,
+                   const InkQ8_1_G64* x3, int32_t* is) noexcept {
+    const __m256i h = _mm256_hadd_epi32(_mm256_hadd_epi32(sk_sub64<FMT>(blk + 6, 0, x0->qs), sk_sub64<FMT>(blk + 6, 1, x1->qs)),
+                                        _mm256_hadd_epi32(sk_sub64<FMT>(blk + 6, 2, x2->qs), sk_sub64<FMT>(blk + 6, 3, x3->qs)));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(is), _mm_add_epi32(_mm256_castsi256_si128(h), _mm256_extracti128_si256(h, 1)));
+}
+
+template <int FMT>
+inline float sk_row(const uint8_t* r, const InkQ8_1_G64* xq) noexcept {
+    constexpr int sb = ink_sb_bytes(FMT);
+    constexpr float half = FMT == FMT_S2_K ? 1.5f : 3.5f;
+    float acc = 0.0f;
+    for (int s = 0; s < 9; ++s) {
+        const uint8_t* b = r + s * sb;
+        if (s + 2 < 9) _mm_prefetch(reinterpret_cast<const char*>(b + 2 * sb), _MM_HINT_T0);
+        const InkQ8_1_G64* x = xq + s * 4;
+        int32_t is[4];
+        sk_sb4<FMT>(b, x, x + 1, x + 2, x + 3, is);
+        uint16_t d16;
+        std::memcpy(&d16, b, 2);
+        const float Dd = f16_to_f32_h(d16);
+        for (int sg = 0; sg < 4; ++sg) acc += (Dd * ((float)b[2 + sg] * (1.0f / 255.0f))) * (x[sg].d * (float)is[sg] - half * x[sg].s);
+    }
+    return acc;
+}
+
+// gate/up rows [j0, j1) -> act (the generic S_K branch of gu_rows_h)
+template <int FMT>
+inline void sk_gu_rows(const InkHostExpertMeta& em, const InkQ8_1_G64* xp, float* act, int j0, int j1) noexcept {
+    constexpr size_t row_b = 9ull * ink_sb_bytes(FMT);
+    const uint8_t* gu_base = em.body + kInkInter * 2;
+    for (int j = j0; j < j1; ++j) {
+        const uint8_t* gr = gu_base + (size_t)(2 * j) * row_b;
+        const float g = sk_row<FMT>(gr, xp);
+        const float u = sk_row<FMT>(gr + row_b, xp);
+        uint16_t sq_bits;
+        std::memcpy(&sq_bits, em.body + j * 2, 2);
+        const float inv_sq = 1.0f / f16_to_f32_h(sq_bits);
+        const float sig = 1.0f / (1.0f + std::exp(-g));
+        act[j] = (kInkSituBeta * std::tanh(g / kInkSituBeta) * sig) * (kInkSituLb * std::tanh(u / kInkSituLb)) * inv_sq;
+    }
+}
+
+// down row pairs [p0, p1) -> y (the generic S_K branch of dn_pairs_h: subs 0..17 -> row 2pr, 18..35 -> row 2pr+1)
+template <int FMT>
+inline void sk_dn_pairs(const InkHostExpertMeta& em, const InkQ8_1_G64* hp, float* y, int p0, int p1) noexcept {
+    constexpr int sb = ink_sb_bytes(FMT);
+    constexpr float half = FMT == FMT_S2_K ? 1.5f : 3.5f;
+    for (int pr = p0; pr < p1; ++pr) {
+        const uint8_t* blk0 = em.body + em.dn_off + (size_t)pr * 9 * sb;
+        float y0 = 0.0f, y1 = 0.0f;
+        for (int s = 0; s < 9; ++s) {
+            const uint8_t* b = blk0 + s * sb;
+            if (s + 2 < 9) _mm_prefetch(reinterpret_cast<const char*>(b + 2 * sb), _MM_HINT_T0);
+            const int g0 = s * 4;
+            auto X = [&](int sub) { return hp + (sub < 18 ? sub : sub - 18); };
+            int32_t is[4];
+            sk_sb4<FMT>(b, X(g0), X(g0 + 1), X(g0 + 2), X(g0 + 3), is);
+            uint16_t d16;
+            std::memcpy(&d16, b, 2);
+            const float Dsc = f16_to_f32_h(d16);
+            for (int sg = 0; sg < 4; ++sg) {
+                const int sub = g0 + sg;
+                const float eff = Dsc * ((float)b[2 + sg] * (1.0f / 255.0f));
+                const InkQ8_1_G64& xb = *X(sub);
+                const float v = eff * (xb.d * (float)is[sg] - half * xb.s);
+                if (sub < 18) y0 += v; else y1 += v;
+            }
+        }
+        y[2 * pr]     = y0;
+        y[2 * pr + 1] = y1;
+    }
+}
+
+#endif  // INK_HOST_AVX2
+
+// One expert's gate/up rows [j0, j1) -> act, every format (fork: split out of eval_expert_f32_h so the pool can give each
+// thread a share of the rows). xq = x quantized (S_K formats), xp2 / xp3 = xq in S2_K / S3_K order.
+inline void gu_rows_h(const InkHostExpertMeta& em, const float* x, const InkQ8_1_G64* xq, const InkQ8_1_G64* xp2,
+                      const InkQ8_1_G64* xp3, float* act, int j0, int j1) noexcept {
     constexpr int D = kInkHidden;
     constexpr int I = kInkInter;
     const uint8_t* body = em.body;
-    if (!body) {
-        std::memset(y_out, 0, (size_t)D * sizeof(float));
-        return;
-    }
-    float act[I];
-
-    // 1. Gate + Up + SITU(4.0, 25.0)
-    if (em.gu_code == FMT_SF4) {
-        float hdr[4];
-        std::memcpy(hdr, body, 16);
-        const float w_outer = hdr[0] / hdr[1];
-        const uint8_t* bp = body + 16;
-        const uint8_t* bs = bp + (size_t)(2 * I) * (D / 2);
-        for (int j = 0; j < I; ++j) {
-            const float g = dot_sf4_row_h(bp + (size_t)(2 * j) * (D / 2), bs + (size_t)(2 * j) * (D / 16), w_outer, x, D);
-            const float u = dot_sf4_row_h(bp + (size_t)(2 * j + 1) * (D / 2), bs + (size_t)(2 * j + 1) * (D / 16), w_outer, x, D);
+    if (em.gu_code == FMT_SF4 || em.gu_code == FMT_MX8) {
+        for (int j = j0; j < j1; ++j) {
+            float g, u;
+            if (em.gu_code == FMT_SF4) {
+                float hdr[4];
+                std::memcpy(hdr, body, 16);
+                const float w_outer = hdr[0] / hdr[1];
+                const uint8_t* bp = body + 16;
+                const uint8_t* bs = bp + (size_t)(2 * I) * (D / 2);
+                g = dot_sf4_row_h(bp + (size_t)(2 * j) * (D / 2), bs + (size_t)(2 * j) * (D / 16), w_outer, x, D);
+                u = dot_sf4_row_h(bp + (size_t)(2 * j + 1) * (D / 2), bs + (size_t)(2 * j + 1) * (D / 16), w_outer, x, D);
+            } else {
+                const uint8_t* bs = body + (size_t)(2 * I) * D;
+                g = dot_mx8_row_h(body + (size_t)(2 * j) * D, bs + (size_t)(2 * j) * (D / 32), x, D);
+                u = dot_mx8_row_h(body + (size_t)(2 * j + 1) * D, bs + (size_t)(2 * j + 1) * (D / 32), x, D);
+            }
             const float sig = 1.0f / (1.0f + std::exp(-g));
             act[j] = (kInkSituBeta * std::tanh(g / kInkSituBeta) * sig) * (kInkSituLb * std::tanh(u / kInkSituLb));
         }
-    } else if (em.gu_code == FMT_MX8) {
-        const uint8_t* bp = body;
-        const uint8_t* bs = bp + (size_t)(2 * I) * D;
-        for (int j = 0; j < I; ++j) {
-            const float g = dot_mx8_row_h(bp + (size_t)(2 * j) * D, bs + (size_t)(2 * j) * (D / 32), x, D);
-            const float u = dot_mx8_row_h(bp + (size_t)(2 * j + 1) * D, bs + (size_t)(2 * j + 1) * (D / 32), x, D);
-            const float sig = 1.0f / (1.0f + std::exp(-g));
-            act[j] = (kInkSituBeta * std::tanh(g / kInkSituBeta) * sig) * (kInkSituLb * std::tanh(u / kInkSituLb));
-        }
+#if defined(INK_HOST_AVX2)
+    } else if (em.gu_code == FMT_S2_K) {
+        sk_gu_rows<FMT_S2_K>(em, xp2, act, j0, j1);
+    } else if (em.gu_code == FMT_S3_K) {
+        sk_gu_rows<FMT_S3_K>(em, xp3, act, j0, j1);
+#endif
     } else {
-        InkQ8_1_G64 xq[D / 64];
-        quant_q8_1_h(x, xq, D);
         const int sb = ink_sb_bytes(em.gu_code);
         const size_t row_b = 9ull * sb;
         const uint8_t* gu_base = body + I * 2;
-        for (int j = 0; j < I; ++j) {
+        for (int j = j0; j < j1; ++j) {
             const uint8_t* gr = gu_base + (size_t)(2 * j) * row_b;
             const uint8_t* ur = gr + row_b;
             float g = 0.0f, u = 0.0f;
@@ -514,30 +643,35 @@ inline void eval_expert_f32_h(const InkHostExpertMeta& em, const float* x, float
             act[j] = (kInkSituBeta * std::tanh(g / kInkSituBeta) * sig) * (kInkSituLb * std::tanh(u / kInkSituLb)) * inv_sq;
         }
     }
+}
 
-    // 2. Down projection [D, I]
+// down rows 2*p0 .. 2*p1-1 -> y. act feeds SF4 / MX8; hq = act quantized (S_K), hp = hq in S2_K / S3_K order.
+inline void dn_pairs_h(const InkHostExpertMeta& em, const float* act, const InkQ8_1_G64* hq, const InkQ8_1_G64* hp,
+                       float* y, int p0, int p1) noexcept {
+    constexpr int I = kInkInter;
+    const uint8_t* body = em.body;
     if (em.dn_code == FMT_SF4) {
         float hdr[4];
         std::memcpy(hdr, body, 16);
         const float w_outer = hdr[2] / hdr[3];
         const uint8_t* bp = body + em.dn_off;
-        const uint8_t* bs = bp + (size_t)D * (I / 2);
-        for (int r = 0; r < D; ++r) {
-            y_out[r] = dot_sf4_row_h(bp + (size_t)r * (I / 2), bs + (size_t)r * (I / 16), w_outer, act, I);
-        }
+        const uint8_t* bs = bp + (size_t)kInkHidden * (I / 2);
+        for (int r = 2 * p0; r < 2 * p1; ++r) y[r] = dot_sf4_row_h(bp + (size_t)r * (I / 2), bs + (size_t)r * (I / 16), w_outer, act, I);
     } else if (em.dn_code == FMT_MX8) {
         const uint8_t* bp = body + em.dn_off;
-        const uint8_t* bs = bp + (size_t)D * I;
-        for (int r = 0; r < D; ++r) {
-            y_out[r] = dot_mx8_row_h(bp + (size_t)r * I, bs + (size_t)r * (I / 32), act, I);
-        }
+        const uint8_t* bs = bp + (size_t)kInkHidden * I;
+        for (int r = 2 * p0; r < 2 * p1; ++r) y[r] = dot_mx8_row_h(bp + (size_t)r * I, bs + (size_t)r * (I / 32), act, I);
+#if defined(INK_HOST_AVX2)
+    } else if (em.dn_code == FMT_S2_K) {
+        sk_dn_pairs<FMT_S2_K>(em, hp, y, p0, p1);
+    } else if (em.dn_code == FMT_S3_K) {
+        sk_dn_pairs<FMT_S3_K>(em, hp, y, p0, p1);
+#endif
     } else {
-        InkQ8_1_G64 hq[I / 64];
-        quant_q8_1_h(act, hq, I);
         const int sb = ink_sb_bytes(em.dn_code);
         const size_t pair_b = 9ull * sb;
         const uint8_t* dn_base = body + em.dn_off;
-        for (int pr = 0; pr < D / 2; ++pr) {
+        for (int pr = p0; pr < p1; ++pr) {
             const uint8_t* blk0 = dn_base + (size_t)pr * pair_b;
             float y0 = 0.0f, y1 = 0.0f;
             for (int s = 0; s < 9; ++s) {
@@ -552,10 +686,32 @@ inline void eval_expert_f32_h(const InkHostExpertMeta& em, const float* x, float
                     else            y1 += dot_sk_sub64_h(blk + 6, em.dn_code, sg, hq[sub_g - 18], eff);
                 }
             }
-            y_out[2 * pr]     = y0;
-            y_out[2 * pr + 1] = y1;
+            y[2 * pr]     = y0;
+            y[2 * pr + 1] = y1;
         }
     }
+}
+// one whole expert on one thread (the pool's path when it has a single thread)
+inline void eval_expert_f32_h(const InkHostExpertMeta& em, const float* x, float* y_out) noexcept {
+    constexpr int D = kInkHidden;
+    constexpr int I = kInkInter;
+    if (!em.body) {
+        std::memset(y_out, 0, (size_t)D * sizeof(float));
+        return;
+    }
+    float act[I];
+    InkQ8_1_G64 xq[D / 64], xp[D / 64];
+    if (is_sk(em.gu_code)) {
+        quant_q8_1_h(x, xq, D);
+        if (is_sk23(em.gu_code)) sk_permute(xq, xp, D / 64, em.gu_code);
+    }
+    gu_rows_h(em, x, xq, xp, xp, act, 0, I);
+    InkQ8_1_G64 hq[I / 64], hp[I / 64];
+    if (is_sk(em.dn_code)) {
+        quant_q8_1_h(act, hq, I);
+        if (is_sk23(em.dn_code)) sk_permute(hq, hp, I / 64, em.dn_code);
+    }
+    dn_pairs_h(em, act, hq, hp, y_out, 0, D / 2);
 }
 
 }  // namespace host_eval
@@ -715,6 +871,58 @@ struct InkHybridEngine {
     std::thread master_thr;
     int n_threads = 0;
 
+    // fork: all threads share the rows of all jobs (split_work) instead of one job per thread: a layer has only 1-3
+    // host experts in most steps, which left most threads idle.
+    bool cur_split = false;
+    InkQ8_1_G64 sp_xq[kInkHidden / 64];            // x quantized once (S_K gate/up)
+    InkQ8_1_G64 sp_x[2][kInkHidden / 64];          // the same in S2_K [0] and S3_K [1] order
+    InkQ8_1_G64 sp_hq[kInkTopK][kInkInter / 64];
+    InkQ8_1_G64 sp_hp[kInkTopK][kInkInter / 64];
+    float sp_act[kInkTopK][kInkInter];
+    std::atomic<int> bar_cnt{0};
+    std::atomic<int> bar_gen{0};
+
+#if defined(INK_HOST_AVX2)
+    void bar_wait() {
+        const int g = bar_gen.load(std::memory_order_acquire);
+        if (bar_cnt.fetch_add(1, std::memory_order_acq_rel) == n_threads - 1) {
+            bar_cnt.store(0, std::memory_order_relaxed);
+            bar_gen.fetch_add(1, std::memory_order_release);
+        } else {
+            while (bar_gen.load(std::memory_order_acquire) == g) _mm_pause();
+        }
+    }
+
+    // run by every thread t = 0..n_threads-1: gate/up rows, then the activation per job, then down rows
+    void split_work(int t) {
+        using namespace host_eval;
+        const int T = n_threads, nj = cur_nj;
+        const InkHostExpertMeta* em[kInkTopK];
+        for (int j = 0; j < nj; ++j) em[j] = &host_meta[cur_layer * n_experts + cur_eid[j]];
+        const int tg = nj * kInkInter, g0 = (int)((int64_t)tg * t / T), g1 = (int)((int64_t)tg * (t + 1) / T);
+        for (int j = 0; j < nj; ++j) {
+            const int lo = std::max(g0, j * kInkInter) - j * kInkInter, hi = std::min(g1, (j + 1) * kInkInter) - j * kInkInter;
+            if (lo >= hi) continue;
+            gu_rows_h(*em[j], cur_x, sp_xq, sp_x[0], sp_x[1], sp_act[j], lo, hi);
+        }
+        bar_wait();
+        for (int j = t; j < nj; j += T) {
+            if (!is_sk(em[j]->dn_code)) continue;
+            quant_q8_1_h(sp_act[j], sp_hq[j], kInkInter);
+            if (is_sk23(em[j]->dn_code)) sk_permute(sp_hq[j], sp_hp[j], kInkInter / 64, em[j]->dn_code);
+        }
+        bar_wait();
+        constexpr int P = kInkHidden / 2;
+        const int tp = nj * P, p0 = (int)((int64_t)tp * t / T), p1 = (int)((int64_t)tp * (t + 1) / T);
+        for (int j = 0; j < nj; ++j) {
+            const int lo = std::max(p0, j * P) - j * P, hi = std::min(p1, (j + 1) * P) - j * P;
+            if (lo >= hi) continue;
+            float* y = const_cast<float*>(h_bell->y[cur_slot_k[j]]);
+            dn_pairs_h(*em[j], sp_act[j], sp_hq[j], sp_hp[j], y, lo, hi);
+        }
+    }
+#endif
+
     void start_workers(int num_threads = 0) {
         if (active) return;
         const int hw = std::max(1, (int)std::thread::hardware_concurrency());
@@ -756,6 +964,10 @@ struct InkHybridEngine {
                         continue;
                     }
                     seen = g;
+#if defined(INK_HOST_AVX2)
+                    if (cur_split) split_work(t);
+                    else
+#endif
                     for (int j = t; j < cur_nj; j += n_threads) {
                         const int key = cur_layer * n_experts + cur_eid[j];
                         host_eval::eval_expert_f32_h(host_meta[key], cur_x, const_cast<float*>(h_bell->y[cur_slot_k[j]]));
@@ -786,14 +998,37 @@ struct InkHybridEngine {
                 }
                 std::memcpy(cur_x, const_cast<const float*>(h_bell->x), kInkHidden * sizeof(float));
                 work_done.store(0, std::memory_order_relaxed);
-                if (n_threads > 1 && cur_nj > 1) {
+                bool split = false;
+#if defined(INK_HOST_AVX2)
+                split = n_threads > 1;
+                bool fmt_used[3] = {false, false, false};   // any S_K, S2_K, S3_K gate/up
+                for (int j = 0; j < cur_nj && split; ++j) {
+                    const InkHostExpertMeta& em = host_meta[cur_layer * n_experts + cur_eid[j]];
+                    split = em.body != nullptr;   // eval_expert_f32_h zero-fills a missing body
+                    fmt_used[0] |= host_eval::is_sk(em.gu_code);
+                    fmt_used[1] |= em.gu_code == FMT_S2_K;
+                    fmt_used[2] |= em.gu_code == FMT_S3_K;
+                }
+                if (split && fmt_used[0]) {
+                    host_eval::quant_q8_1_h(cur_x, sp_xq, kInkHidden);
+                    if (fmt_used[1]) host_eval::sk_permute(sp_xq, sp_x[0], kInkHidden / 64, FMT_S2_K);
+                    if (fmt_used[2]) host_eval::sk_permute(sp_xq, sp_x[1], kInkHidden / 64, FMT_S3_K);
+                }
+#endif
+                cur_split = split;
+                const bool wake = split || (n_threads > 1 && cur_nj > 1);
+                if (wake) {
                     work_gen.fetch_add(1, std::memory_order_release);
                 }
+#if defined(INK_HOST_AVX2)
+                if (split) split_work(0);
+                else
+#endif
                 for (int j = 0; j < cur_nj; j += (cur_nj > 1 ? n_threads : 1)) {
                     const int key = cur_layer * n_experts + cur_eid[j];
                     host_eval::eval_expert_f32_h(host_meta[key], cur_x, const_cast<float*>(h_bell->y[cur_slot_k[j]]));
                 }
-                if (n_threads > 1 && cur_nj > 1) {
+                if (wake) {
                     while (work_done.load(std::memory_order_acquire) < n_threads - 1) std::this_thread::yield();
                 }
                 std::atomic_thread_fence(std::memory_order_seq_cst);

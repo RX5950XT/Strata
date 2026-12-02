@@ -1,3 +1,10 @@
+# Inkling CPU 算主記憶體專家提速（12/02，已併進 main 並 push，分支已刪）
+
+- [x] 參考 openset-llm（純 CPU 引擎）：`ink_hybrid.cuh` 專家的列分給全部執行緒、S2_K／S3_K 暫存器內解碼（改重排輸入，不動權重）、MX8 向量轉換。輸出雜湊每種設定都和舊版相同；`--selfcheck` 過。
+- [x] 單卡 DSpark 關：SQ-20 15 → 22、SQ-15 19 → 42、SQ-10 塞 1,637 個到主記憶體 6 → 34 tok/s；雙卡 SQ-20 19 → 25；開 DSpark 不變。數字在 docs/INKLING-UNCENSORED.md。
+- [x] `engine-local/inkling/strata-inkling-merged.exe` 已換新版（舊版 `strata-inkling-merged-20261201.exe`），SQ-10 伺服器（8080）已用新版重開並實答過。
+- [x] 執行緒數最少 2（`max(2, hw/2)`），所以一定走分工路徑；`eval_expert_f32_h` 只剩專家沒資料時補 0。HIP／SYCL／Metal 不用這個檔，沒編。
+
 # 上游 0.2.23 合併＋Kaggle T4×2＋SQ-15／SQ-20 提速（11/30–12/01，已併進 main 並 push，分支已刪）
 
 - [x] Inkling 引擎留 fork 版（Kaggle 實測 SQ-10 fork 生成 8K 以上快 2.5 倍以上），其他照上游；上游 server 沒 `dflash2.safetensors` 時 fork 引擎改用自帶 DSpark。fork 引擎編得出 sm_75。
