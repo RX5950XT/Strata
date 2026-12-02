@@ -102,11 +102,11 @@ __global__ void __launch_bounds__(32 * T) k_ink_flash_dec_tc(
     const float sc_k = (FP8 ? 256.0f : 1.0f) * 0.08838834764831845f * kLog2e;   // FP8: undo the 2^-8 of the FP16 pattern
     const size_t row0 = (size_t)slot0 * kv.cap_pos;
     for (int base = s_beg; base < s_end; base += 16) {
-        // K: keys base + g, base + 8 + g, bytes 32t..32t+31; V loaded after QK^T to cut live registers
+        // K: keys base + g, base + 8 + g, bytes 32t..32t+31; V: keys base + 2t (+1, +8, +9), bytes 16g..16g+15
         constexpr int KW = FP8 ? 2 : 4;          // uint4 per thread per key: K 32 dims, V 16 dims
         constexpr int VW = FP8 ? 1 : 2;
-        uint4 kr[2 * KW];
-        float ks[2][2];
+        uint4 kr[2 * KW], vr[4 * VW];
+        float ks[2][2], vs[2][2];
 #pragma unroll
         for (int j = 0; j < 2; ++j) {
             const int kp = base + 8 * j + g;
@@ -122,12 +122,23 @@ __global__ void __launch_bounds__(32 * T) k_ink_flash_dec_tc(
             }
 #pragma unroll
             for (int e = 0; e < 2; ++e) {
+                const int vp = base + 8 * j + 2 * t + e;
+                const size_t ri = (row0 + (swa ? vp % kv.cap_pos : vp)) * kInkKVHeads + kh;
+#pragma unroll
+                for (int w = 0; w < VW; ++w) {
+                    if (vp < s_end) {
+                        vr[VW * (2 * j + e) + w] = FP8 ? __ldg(reinterpret_cast<const uint4*>(kv.v_f8 + ri * kInkHeadDim) + g)
+                                                       : __ldg(reinterpret_cast<const uint4*>(kv.v_f16 + ri * kInkHeadDim) + 2 * g + w);
+                    } else {
+                        vr[VW * (2 * j + e) + w] = make_uint4(0, 0, 0, 0);
+                    }
+                }
                 if constexpr (FP8) {
-                    const int vp = base + 8 * j + 2 * t + e;
-                    const size_t ri = (row0 + (swa ? vp % kv.cap_pos : vp)) * kInkKVHeads + kh;
                     ks[j][e] = vp < s_end ? __ldg(kv.k_sc + ri) * sc_k : 0.0f;
+                    vs[j][e] = vp < s_end ? __ldg(kv.v_sc + ri) * 256.0f : 0.0f;
                 } else {
                     ks[j][e] = sc_k;
+                    vs[j][e] = 1.0f;
                 }
             }
         }
@@ -152,29 +163,6 @@ __global__ void __launch_bounds__(32 * T) k_ink_flash_dec_tc(
                     b1 = (kk & 1) ? w4.w : w4.y;
                 }
                 pffl_mma<true>(s[j], qa[kk][0], qa[kk][1], qa[kk][2], qa[kk][3], b0, b1);
-            }
-        }
-
-        // Load V now (overlapped with softmax SFU exp2f, without staying live across QK^T)
-        uint4 vr[4 * VW];
-        float vs[2][2];
-#pragma unroll
-        for (int j = 0; j < 2; ++j) {
-#pragma unroll
-            for (int e = 0; e < 2; ++e) {
-                const int vp = base + 8 * j + 2 * t + e;
-                const size_t ri = (row0 + (swa ? vp % kv.cap_pos : vp)) * kInkKVHeads + kh;
-#pragma unroll
-                for (int w = 0; w < VW; ++w) {
-                    if (vp < s_end) {
-                        vr[VW * (2 * j + e) + w] = FP8 ? __ldg(reinterpret_cast<const uint4*>(kv.v_f8 + ri * kInkHeadDim) + g)
-                                                       : __ldg(reinterpret_cast<const uint4*>(kv.v_f16 + ri * kInkHeadDim) + 2 * g + w);
-                    } else {
-                        vr[VW * (2 * j + e) + w] = make_uint4(0, 0, 0, 0);
-                    }
-                }
-                if constexpr (FP8) vs[j][e] = vp < s_end ? __ldg(kv.v_sc + ri) * 256.0f : 0.0f;
-                else               vs[j][e] = 1.0f;
             }
         }
 
