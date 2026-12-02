@@ -86,9 +86,9 @@ inline void row_dot(const uint8_t* row, int nblocks, const block_q8_K* const* y,
     for (int i = 0; i < nblocks; ++i) {
         const uint8_t* blk = row + (size_t) i * Fmt32<TY>::bytes;
         rows_ahead(blk, pf);
-        // EX: independent integer accumulators a token (A of them) cut the dependent madd+add chain from eight steps to 8/A -
-        // few tokens have too little else in flight to hide it (integer sums, the same bits)
-        constexpr int A = EX ? (NT == 1 ? 4 : NT == 2 ? 2 : 1) : 1;
+        // Independent integer accumulators per token (A of them) cut the dependent madd+add chain from eight steps to 8/A
+        // (integer sums are associative -> bitwise identical for both EX=false and EX=true)
+        constexpr int A = NT == 1 ? 4 : NT == 2 ? 2 : 1;
         __m256i acci[NT][A];
         for (int t = 0; t < NT; ++t)
             for (int a = 0; a < A; ++a) acci[t][a] = _mm256_setzero_si256();
@@ -306,6 +306,61 @@ inline void row_dot_any(const uint8_t* row, int nblocks, const block_q8_K* const
     else                    row_dot<TY, NT, EX>(row, nblocks, y, res);
 }
 
+template <int TY, int NT, bool EX = false> STRATA_ROWS_FN
+inline void row_dot_pair(const uint8_t* row0, const uint8_t* row1, int nblocks,
+                         const block_q8_K* const* y, float* res0, float* res1) {
+    const int pf = prefetch_distance();
+    __m256 accf0[NT], accf1[NT];
+    for (int t = 0; t < NT; ++t) {
+        accf0[t] = _mm256_setzero_ps();
+        accf1[t] = _mm256_setzero_ps();
+    }
+    constexpr int A = NT == 1 ? 2 : 1;
+    for (int i = 0; i < nblocks; ++i) {
+        const uint8_t* blk0 = row0 + (size_t) i * Fmt32<TY>::bytes;
+        const uint8_t* blk1 = row1 + (size_t) i * Fmt32<TY>::bytes;
+        rows_ahead(blk0, pf);
+        rows_ahead(blk1, pf);
+        __m256i acci0[NT][A], acci1[NT][A];
+        for (int t = 0; t < NT; ++t)
+            for (int a = 0; a < A; ++a) {
+                acci0[t][a] = _mm256_setzero_si256();
+                acci1[t][a] = _mm256_setzero_si256();
+            }
+        for (int j = 0; j < 4; ++j) {
+            for (int half = 0; half < 2; ++half) {
+                const int off = 64 * j + 32 * half;
+                const int ai = (2 * j + half) % A;
+                __m256i yv[NT];
+                for (int t = 0; t < NT; ++t) yv[t] = _mm256_loadu_si256((const __m256i*) (y[t][i].qs + off));
+                __m256i g, sgn, sc;
+                Fmt32<TY>::decode(blk0, j, half, g, sgn, sc);
+                for (int t = 0; t < NT; ++t)
+                    acci0[t][ai] = madd_add(acci0[t][ai], _mm256_maddubs_epi16(g, _mm256_sign_epi8(yv[t], sgn)), sc);
+                Fmt32<TY>::decode(blk1, j, half, g, sgn, sc);
+                for (int t = 0; t < NT; ++t)
+                    acci1[t][ai] = madd_add(acci1[t][ai], _mm256_maddubs_epi16(g, _mm256_sign_epi8(yv[t], sgn)), sc);
+            }
+        }
+        for (int t = 0; t < NT; ++t)
+            for (int a = 1; a < A; ++a) {
+                acci0[t][0] = _mm256_add_epi32(acci0[t][0], acci0[t][a]);
+                acci1[t][0] = _mm256_add_epi32(acci1[t][0], acci1[t][a]);
+            }
+        const float dx0 = EX ? h2f(u16(blk0)) : h2f(u16(blk0)) * Fmt32<TY>::K;
+        const float dx1 = EX ? h2f(u16(blk1)) : h2f(u16(blk1)) * Fmt32<TY>::K;
+        for (int t = 0; t < NT; ++t) {
+            const float yd = y[t][i].d;
+            accf0[t] = _mm256_fmadd_ps(_mm256_set1_ps(dx0 * yd), _mm256_cvtepi32_ps(acci0[t][0]), accf0[t]);
+            accf1[t] = _mm256_fmadd_ps(_mm256_set1_ps(dx1 * yd), _mm256_cvtepi32_ps(acci1[t][0]), accf1[t]);
+        }
+    }
+    for (int t = 0; t < NT; ++t) {
+        res0[t] = EX ? Fmt32<TY>::K * ggml_hsum8(accf0[t]) : hsum8(accf0[t]);
+        res1[t] = EX ? Fmt32<TY>::K * ggml_hsum8(accf1[t]) : hsum8(accf1[t]);
+    }
+}
+
 template <int TY, int NT, bool EX> STRATA_ROWS_FN
 void gu_rows(const uint8_t* blob, size_t gu_row, size_t up_off, int n, const void* const* act, float* const* ff,
              int r0, int r1) {
@@ -323,8 +378,12 @@ void gu_rows(const uint8_t* blob, size_t gu_row, size_t up_off, int n, const voi
     }
     float g[NT], u[NT];
     for (int r = r0; r < r1; ++r) {
-        row_dot_any<TY, NT, EX>(blob + (size_t) r * gu_row, nb, y, g, aux);
-        row_dot_any<TY, NT, EX>(blob + up_off + (size_t) r * gu_row, nb, y, u, aux);
+        if constexpr (TY != 29 && TY != 17 && NT <= 2) {
+            row_dot_pair<TY, NT, EX>(blob + (size_t) r * gu_row, blob + up_off + (size_t) r * gu_row, nb, y, g, u);
+        } else {
+            row_dot_any<TY, NT, EX>(blob + (size_t) r * gu_row, nb, y, g, aux);
+            row_dot_any<TY, NT, EX>(blob + up_off + (size_t) r * gu_row, nb, y, u, aux);
+        }
         for (int t = 0; t < NT; ++t) ff[t][r] = (g[t] / (1.f + std::exp(-g[t]))) * u[t];
     }
 }

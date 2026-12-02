@@ -61,6 +61,7 @@ private:
     void *map_ = nullptr, *proc_ = nullptr, *job_ = nullptr, *wake_ = nullptr;
     bool enabled_ = false, pending_ = false, swapping_ = false;
     int entries_ = 0, pcie_num_ = 0;
+    int32_t dst_slot_[cap] = {};             ///< original (tok*k + r) destination row for each compact output row 0..entries_-1
     int64_t n_layers_ = 0, n_expert_ = 0;
     uint64_t pinned_ = 0;                    ///< the worker's pinned arena prefix
     std::vector<int32_t> res_;               ///< (layer, expert) -> worker slot, or kNotResident
