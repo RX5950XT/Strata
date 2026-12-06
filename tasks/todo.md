@@ -1,3 +1,12 @@
+# Qwen4 Balanced 雙卡＋長上下文實測（12/06，main）
+
+- [x] `--expert-gpu 1`（`q4_peer.{hpp,cu}`）：主卡放不下的熱門專家 3,943 個（6.76 GiB）搬到 3060 Ti，兩卡同時算；解碼／驗證用映射記憶體門鈴＋兩卡各自 CUDA Graph（`cudaStreamWaitEvent` 跨卡在 WDDM 每層多等約 16 ms），讀 prompt 走 event。`gemv_s8f_dp4a` 讓 Balanced 不用 1.44 GB packed S8 也能跑快的草稿 lm_head。
+- [x] Balanced 短 prompt：單卡 解碼 10.1／DFlash2 9.9 → 雙卡 74.6–80.5／94.1 tok/s（輸出相同）；4K 讀 prompt 15.8 s → 2.6 s。DFlash2 掃描：內建動態視窗最好，兩個量化都用預設。
+- [x] 64K/128K/200K 矩陣與看圖端到端（兩個量化都答對）數字在 docs/DUAL-GPU.md。Balanced 長文：KV 擠掉主卡專家、3060 Ti 已滿，200K 解碼 38.4、DFlash2 30.0（變慢）。
+- [x] 設定 `configs/strata-qwen4-35b-a3b-balanced-abliterated.json`：`expert_gpu`＋`--expert-gpu 1`＋DFlash2 開。修兩個既有測試失敗（`LOCAL_ENGINE_VERSION` 跨測試殘留、CONFIG_KEYS 少 DF2）；Qwen4／q4 相關 505 項過。
+- [ ] 下一步：改善 Balanced（長文專家擠到 RAM、雙卡讀 prompt 1,316→973 tok/s、DFlash2 在長文變慢）。
+- [ ] 既有：投機與不投機在 128K/200K 第 58–254 個 token 分岔（MTP 也有）。HIP／SYCL／Metal 沒編。
+
 # q4-lite 移植 DFlash2（12/06，分支 `feat/q4lite-dflash2`，已完成並部署）
 
 - [x] 草稿模型 RadixArk/Qwen4-35B-A3B-Dflash2 下載到 `models/qwen4-dflash2/`，`dflash2_pack.py` 打成 `qwen4-dflash2-q8.pack`（539 MB，卡上 557 MiB）。
@@ -5,7 +14,7 @@
 - [x] 草稿器提速與自適應視窗（`q4_df2.cu`, `q4_mtp.cu`）：BF16 Ring KV＋KV-head 共享 Split-K Attention（2.73→0.41 ms）、`int2` Q8_0 `__dp4a` GEMM、草稿專用 `head_logits_dp4a`、支援 host-embed 的草稿 CUDA Graph（草稿 8.4→3.5–4.0 ms/輪）；依 `dconf_` 動態挑選視窗寬度 `{2,3,4,6,8}`。
 - [x] 5060 Ti 單卡實測（Compact, int8 KV, PLE 鎖系統記憶體 10.7 GiB）：4K 88.8→96.5 tok/s（x1.09–1.17）、中文 82.9→99.1（x1.20）、英文 82.2→106.6（x1.30）、程式碼 83.0→146.2（x1.76，IDENTICAL）、64K 73.6→80.3（x1.09，IDENTICAL）。
 - [x] 雙架構（`sm_86;sm_120`）編譯並裝到 `engine-local/q4lite/strata-q4-lite.exe`；`qwen4_family.py`/`qwen4_kind.py`/`panel.py` 支援 `qwen4_df2`/`qwen4_df2_mode` 與 `--df2`（Compact 預設開、Balanced 預設關），127 項 Qwen4 pytest 全過，經 `server.py` 真機端到端實答通過（中文 73.3 含冷啟動、程式碼 169.4 tok/s）。
-- [ ] 未做：HIP／SYCL／Metal 未編譯；尚未併進 `main` 或 push。
+- [x] 已併進 `main` 並 push（`b55025090`）；HIP／SYCL／Metal 未編譯。
 
 # 上游 0.2.28 合併＋SC117 Qwen4-35B-A3B 去拒答版＋提速（12/06，分支 `merge/upstream-0.2.28`）
 

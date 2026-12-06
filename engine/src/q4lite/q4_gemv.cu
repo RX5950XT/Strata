@@ -469,6 +469,80 @@ void gemv_s8_dp4a(const int8_t* q, const float* ep, int rows, int K, const float
     }
 }
 
+namespace {
+template <int NT, int RB>
+__global__ void __launch_bounds__(128) k_s8f_dp4a(const uint8_t* __restrict__ W, int rows, int K,
+                                                  const int8_t* __restrict__ xq, const float* __restrict__ xd, float* __restrict__ out, int out_stride) {
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    const int row0 = (blockIdx.x * 4 + warp) * RB;
+    if (row0 >= rows) return;
+    const int nsb = K >> 8, nb32 = K >> 5;
+    const int g = lane >> 3, idx0 = lane * 8;
+    float acc[RB][NT];
+#pragma unroll
+    for (int r = 0; r < RB; ++r)
+#pragma unroll
+        for (int t = 0; t < NT; ++t) acc[r][t] = 0.0f;
+    for (int sb = 0; sb < nsb; ++sb) {
+        const int k = sb * 256 + idx0, kb32 = k >> 5;
+        int2 xv[NT];
+        float xs[NT];
+#pragma unroll
+        for (int t = 0; t < NT; ++t) {
+            xv[t] = *reinterpret_cast<const int2*>(xq + static_cast<size_t>(t) * K + k);
+            xs[t] = xd[static_cast<size_t>(t) * nb32 + kb32];
+        }
+#pragma unroll
+        for (int r = 0; r < RB; ++r) {
+            const int rr = min(row0 + r, rows - 1);
+            const uint8_t* sbp = W + (static_cast<size_t>(rr) * nsb + sb) * 262;
+            const float Dh = __half2float(__ushort_as_half(*reinterpret_cast<const unsigned short*>(sbp)));
+            const float ws = Dh * (static_cast<float>(sbp[2 + g]) / 255.0f);
+            const uintptr_t a = reinterpret_cast<uintptr_t>(sbp + 6 + idx0);
+            const uint32_t* wp = reinterpret_cast<const uint32_t*>(a & ~static_cast<uintptr_t>(3));
+            uint32_t w0, w1;
+            if (a & 2) { w0 = __funnelshift_r(wp[0], wp[1], 16); w1 = __funnelshift_r(wp[1], wp[2], 16); }
+            else { w0 = wp[0]; w1 = wp[1]; }
+#pragma unroll
+            for (int t = 0; t < NT; ++t) {
+                int dp = g_dp4a(static_cast<int>(w0), xv[t].x, 0);
+                dp = g_dp4a(static_cast<int>(w1), xv[t].y, dp);
+                acc[r][t] = fmaf(ws * xs[t], static_cast<float>(dp), acc[r][t]);
+            }
+        }
+    }
+#pragma unroll
+    for (int r = 0; r < RB; ++r) {
+        if (row0 + r < rows) {
+#pragma unroll
+            for (int t = 0; t < NT; ++t) {
+                float v = acc[r][t];
+#pragma unroll
+                for (int o = 16; o >= 1; o >>= 1) v += __shfl_xor_sync(0xFFFFFFFFu, v, o);
+                if (lane == 0) out[static_cast<size_t>(t) * out_stride + row0 + r] = v;
+            }
+        }
+    }
+}
+}  // namespace
+
+void gemv_s8f_dp4a(const uint8_t* W, int rows, int K, const float* x, int8_t* xq, float* xd, int N, float* out, int out_stride, cudaStream_t s) {
+    const int nblk = N * (K >> 5);
+    k_quant_s8_32<<<(nblk + 3) / 4, 128, 0, s>>>(x, nblk, xq, xd);
+    constexpr int kRB = 2;
+    const int grid = (rows + 4 * kRB - 1) / (4 * kRB);
+    switch (N) {
+        case 1: k_s8f_dp4a<1, kRB><<<grid, 128, 0, s>>>(W, rows, K, xq, xd, out, out_stride); break;
+        case 2: k_s8f_dp4a<2, kRB><<<grid, 128, 0, s>>>(W, rows, K, xq, xd, out, out_stride); break;
+        case 3: k_s8f_dp4a<3, kRB><<<grid, 128, 0, s>>>(W, rows, K, xq, xd, out, out_stride); break;
+        case 4: k_s8f_dp4a<4, kRB><<<grid, 128, 0, s>>>(W, rows, K, xq, xd, out, out_stride); break;
+        case 5: k_s8f_dp4a<5, kRB><<<grid, 128, 0, s>>>(W, rows, K, xq, xd, out, out_stride); break;
+        case 6: k_s8f_dp4a<6, kRB><<<grid, 128, 0, s>>>(W, rows, K, xq, xd, out, out_stride); break;
+        case 7: k_s8f_dp4a<7, kRB><<<grid, 128, 0, s>>>(W, rows, K, xq, xd, out, out_stride); break;
+        default: k_s8f_dp4a<8, kRB><<<grid, 128, 0, s>>>(W, rows, K, xq, xd, out, out_stride); break;
+    }
+}
+
 void gemv_s8f(const uint8_t* W, int rows, int K, const float* x, int N, float* out, int out_stride, cudaStream_t s) {
     switch (N) {
         case 1: launch_f<1>(W, rows, K, x, out, out_stride, N, s); break;

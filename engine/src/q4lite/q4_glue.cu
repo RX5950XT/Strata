@@ -130,6 +130,19 @@ __global__ void moe_merge_kernel(const float* __restrict__ ye, const float* __re
     const size_t at = static_cast<size_t>(t) * D + d;
     y[at] = s + sigmoidf_(sg[t]) * sh[at];
 }
+
+__global__ void moe_merge_masked_kernel(const float* __restrict__ ye, const float* __restrict__ w, const float* __restrict__ sh, const float* __restrict__ sg,
+                                        const int* __restrict__ ridx, const uint8_t* const* __restrict__ slab_ptrs, int layer_base, int top_k, int D, float* __restrict__ y) {
+    const int t = blockIdx.y, d = blockIdx.x * blockDim.x + threadIdx.x;
+    if (d >= D) return;
+    float s = 0.0f;
+    for (int k = 0; k < top_k; ++k) {
+        const int p = t * top_k + k;
+        if (slab_ptrs[layer_base + ridx[p]]) s += w[p] * ye[static_cast<size_t>(p) * D + d];
+    }
+    const size_t at = static_cast<size_t>(t) * D + d;
+    y[at] = s + sigmoidf_(sg[t]) * sh[at];
+}
 // grid (hc, N), block 256
 __global__ void ple_gate_kernel(const float* __restrict__ key_n, const float* __restrict__ q_n, const float* __restrict__ value, int hc, int D, float* __restrict__ gv) {
     __shared__ float sh[32];
@@ -191,6 +204,9 @@ void route_topk(const float* logits, int N, int E, int top_k, bool norm_topk, in
 }
 void moe_merge(const float* ye, const float* w, const float* sh, const float* sg, int N, int top_k, int D, float* y, cudaStream_t s) {
     moe_merge_kernel<<<dim3((D + 255) / 256, N), 256, 0, s>>>(ye, w, sh, sg, top_k, D, y);
+}
+void moe_merge_masked(const float* ye, const float* w, const float* sh, const float* sg, const int* ridx, const uint8_t* const* slab_ptrs, int layer_base, int N, int top_k, int D, float* y, cudaStream_t s) {
+    moe_merge_masked_kernel<<<dim3((D + 255) / 256, N), 256, 0, s>>>(ye, w, sh, sg, ridx, slab_ptrs, layer_base, top_k, D, y);
 }
 
 // moe_merge + hc_inject for one token: h[c*D + d] += y[d] * 2 * sigmoid(raw[c] / hc) with y = sum_k w_k ye_k + sigmoid(sg) * sh (the same float operations as the two kernels)

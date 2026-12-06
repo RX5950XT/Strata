@@ -615,11 +615,16 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
         if (m_->d_usage) elastic_count_route(I.ridx, N * c.top_k, il, c.n_exp, m_->d_usage, st);   // Q4-ELASTIC: the usage of the experts, counted on the device
         if (opt.profile) sec("router_shared");
         if (m_->stager && !m_->stager->stage(il, N * c.top_k, I.ridx, st, stage_err) && stage_err.empty()) stage_err = "expert staging failed";   // the SSD tier: the selected experts become addressable
+        if (m_->peer) m_->peer->launch(il, N, I.xr, I.ridx, I.rw, st);   // dual-GPU: compute spilled experts on peer GPU in parallel
         static const int win_grp = [] { const char* e = std::getenv("STRATA_Q4_WIN_GRP"); return e ? std::atoi(e) : 0; }();
         moe_routed(*m_, I.moe, I.win_mode ? win_grp : opt.moe_tc_min_n, il, N, I.ridx, I.xr, I.gu, I.act, I.ye, st);
         if (opt.profile) sec("moe_routed");
         if (two) cudaStreamWaitEvent(st, I.ev_join, 0);
-        if (fuse_inject) gpu::moe_merge_inject(I.ye, I.rw, I.sh_y, I.sg, I.raw, c.top_k, D, c.hc, I.h, st);   // decode graph, one token: h += y * inject weights directly
+        if (m_->peer) {
+            gpu::moe_merge_masked(I.ye, I.rw, I.sh_y, I.sg, I.ridx, m_->d_slab_ptrs, il * c.n_exp, N, c.top_k, D, I.y, st);
+            m_->peer->join_and_add(il, N, I.y, st);
+            if (fuse_inject) gpu::hc_inject(I.h, I.y, I.raw, N, c.hc, D, st);
+        } else if (fuse_inject) gpu::moe_merge_inject(I.ye, I.rw, I.sh_y, I.sg, I.raw, c.top_k, D, c.hc, I.h, st);   // decode graph, one token: h += y * inject weights directly
         else gpu::moe_merge(I.ye, I.rw, I.sh_y, I.sg, N, c.top_k, D, I.y, st);
     };
     auto f_final = [&](cudaStream_t st) {
@@ -752,8 +757,10 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
             return true;
         };
         bool ok = true;
+        if (m_->peer) m_->peer->set_doorbell(true);
         if (I.win_sample) {
             if (I.win_stateS[N] == 0 || !I.graphs) {
+                if (m_->peer) m_->peer->launch_peer_step(N);
                 ok = body_verify(s);
                 if (ok && I.graphs) I.win_stateS[N] = 1;
             } else {
@@ -761,9 +768,11 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
                     ok = capture_graph(I.gwinS[N], body_verify);
                     if (ok) I.win_stateS[N] = 2;
                 }
+                if (ok && m_->peer) m_->peer->launch_peer_step(N);
                 ok = ok && cu_ok(cudaGraphLaunch(I.gwinS[N], s), "window graph launch", err);
             }
         } else if (I.win_state[N] == 0 || !I.graphs) {
+            if (m_->peer) m_->peer->launch_peer_step(N);
             ok = body_verify(s) && body_commit(s);
             if (ok && I.graphs) I.win_state[N] = 1;
         } else {
@@ -771,8 +780,10 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
                 ok = capture_graph(I.gwin[N], body_verify) && capture_graph(I.gcom[N], body_commit);
                 if (ok) I.win_state[N] = 2;
             }
+            if (ok && m_->peer) m_->peer->launch_peer_step(N);
             ok = ok && cu_ok(cudaGraphLaunch(I.gwin[N], s), "window graph launch", err) && cu_ok(cudaGraphLaunch(I.gcom[N], s), "commit graph launch", err);
         }
+        if (m_->peer) { (void)cudaStreamQuery(s); m_->peer->set_doorbell(false); }
         I.win_mode = false; g_win_gemv = false;
         return ok;
     }
@@ -782,6 +793,8 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
         if (I.gdn_pos_dirty || !I.graph_ready) { I.mix->sync_gdn_pos(pos_); I.gdn_pos_dirty = false; }
         int seg = 0;
         bool ok = true;
+        bool peer_step_launched = false;
+        if (m_->peer) m_->peer->set_doorbell(true);
         auto run_seg = [&](const std::function<bool(cudaStream_t)>& body) -> bool {
             std::vector<cudaGraphExec_t>& gxv = I.gx();   // the current slot's graphs
             if (static_cast<int>(gxv.size()) <= seg) gxv.resize(seg + 1, nullptr);
@@ -794,6 +807,10 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
                 e = cudaGraphInstantiate(&gxv[seg], g, 0);
                 cudaGraphDestroy(g);
                 if (e != cudaSuccess) { err = std::string("graph instantiate: ") + cudaGetErrorString(e); return false; }
+            }
+            if (m_->peer && !peer_step_launched) {
+                m_->peer->launch_peer_step(1);
+                peer_step_launched = true;
             }
             ++seg;
             return cu_ok(cudaGraphLaunch(gxv[seg - 1], s), "graph launch", err);
@@ -857,7 +874,7 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
                 return true;
             });
             first = false;
-            if (!ok) return false;
+            if (!ok) { if (m_->peer) m_->peer->set_doorbell(false); return false; }
             if (stop_attn >= 0) {
                 // eager attention mixer (position-dependent host arguments), then the next segment carries on with its inject
                 if (!I.mix->attn(stop_attn, I.x, I.xr, N, pos_, I.y, s, err)) return false;
@@ -868,6 +885,7 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
                 il = layers_here.back() + 1;
             }
         }
+        if (m_->peer) m_->peer->set_doorbell(false);
         if (!ok) return false;
         if (n_logits > 0 && logits) {
             logits->resize(static_cast<size_t>(n_logits) * c.V);
@@ -893,6 +911,11 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
     capture(-1, "embed", I.x, D);
     sec("embed");
     const bool loop_run = I.loop != nullptr && !I.loop_bypass;
+    if (m_->peer) {
+        const bool use_db = (N <= 16) && !loop_run && !opt.profile && !opt.capture;
+        m_->peer->set_doorbell(use_db);
+        if (use_db) m_->peer->launch_peer_step(N);
+    }
     int loop_pass = 0;   // the core pass the layer body runs for (0 = stock; the owner's Loop adds LoRAs on the passes >= 1 and on the coda)
     auto run_layer = [&](int il) -> bool {
         const Layer& Ly = m_->layers[il];
@@ -939,7 +962,8 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
     };
     if (!loop_run) {
         for (int il = 0; il < c.n_layers; ++il)
-            if (!run_layer(il)) return false;
+            if (!run_layer(il)) { if (m_->peer) m_->peer->set_doorbell(false); return false; }
+        if (m_->peer) m_->peer->set_doorbell(false);
     } else {
         // the owner's Loop (q4_loop.hpp): the stock pass over the prelude and the core, T - 1 extra core passes from the core's input state, then the coda
         LoopAdapter& LA = *I.loop;
@@ -1100,7 +1124,7 @@ bool Q4Engine::forward_segments(const int* slots, const int* lens, const int* wa
     return ok;
 }
 
-bool Q4Engine::window_ok(int N) const { return m_ && p_->mix && p_->cur == 0 && p_->graphs && N >= 2 && N <= 16 && N <= opt.max_tokens && N <= opt.logits_rows && p_->mix->window_graph_ok(N); }
+bool Q4Engine::window_ok(int N) const { return m_ && p_->mix && p_->cur == 0 && (p_->graphs || (m_->peer && !m_->stager)) && N >= 2 && N <= 16 && N <= opt.max_tokens && N <= opt.logits_rows && p_->mix->window_graph_ok(N); }
 
 bool Q4Engine::spec_launch(const int* ids, int N, std::string& err, bool sample) {
     Impl& I = *p_;
@@ -1244,10 +1268,17 @@ void Q4Engine::head_logits(const float* x, int n, float* xr, float* lg, cudaStre
 
 void Q4Engine::head_logits_dp4a(const float* x, int n, float* xr, int8_t* xq, float* xd, float* lg, cudaStream_t s) {
     const Q4Cfg& c = m_->cfg;
-    if (m_->head.qp && m_->head.ep && (c.D & 255) == 0 && n >= 1 && n <= 8) {
-        L::fwht128(x, xr, n, c.D, s);
-        gpu::gemv_s8_dp4a(m_->head.qp, m_->head.ep, c.V, c.D, xr, xq, xd, n, lg, c.V, s);
-        return;
+    if ((c.D & 255) == 0 && n >= 1 && n <= 8) {
+        if (m_->head.qp && m_->head.ep) {
+            L::fwht128(x, xr, n, c.D, s);
+            gpu::gemv_s8_dp4a(m_->head.qp, m_->head.ep, c.V, c.D, xr, xq, xd, n, lg, c.V, s);
+            return;
+        }
+        if (m_->head.p && m_->head.code == 8) {
+            L::fwht128(x, xr, n, c.D, s);
+            gpu::gemv_s8f_dp4a(m_->head.p, c.V, c.D, xr, xq, xd, n, lg, c.V, s);
+            return;
+        }
     }
     head_logits(x, n, xr, lg, s);
 }

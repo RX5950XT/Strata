@@ -48,7 +48,7 @@ class Which(unittest.TestCase):
 
     def test_the_family_module_and_serve_agree(self):
         self.assertEqual((K.ARCH, K.REFERENCE), (F.ARCH, "component:" + F.COMPONENT))
-        self.assertEqual(set(K.CONFIG_KEYS), {F.MTP_CONFIG_KEY, F.MTP_MODE_KEY, F.LOOP_CONFIG_KEY})
+        self.assertEqual(set(K.CONFIG_KEYS), {F.MTP_CONFIG_KEY, F.MTP_MODE_KEY, F.DF2_CONFIG_KEY, F.DF2_MODE_KEY, F.LOOP_CONFIG_KEY})
 
 
 class Sidecars(unittest.TestCase):

@@ -22,6 +22,7 @@
 #include "q4_batch.hpp"
 #include "q4_serve_batch.hpp"
 #include "q4_elastic.hpp"
+#include "q4_peer.hpp"
 #include "strata/core/vmm.hpp"
 #include "q4_kv_elastic.hpp"
 #include "strata/platform/memory.hpp"
@@ -89,6 +90,7 @@ struct Opts {
     double expert_frac = -1.0;          // --expert-frac F: measurement, F of the expert bytes in VRAM
     uint64_t vram_reserve_mb = 640;     // --vram-reserve MB
     int parallel = 1;                   // --parallel N (--batch / --slots): batch slots
+    std::string expert_gpu = "off";     // --expert-gpu DEV: second CUDA GPU for host-spilled experts ("off" or device index)
     bool par_test = false;
     int embed_host = -1;                // --embed-host on|off|auto
     std::string expert_order = "strp";  // --expert-order strp|id
@@ -150,6 +152,7 @@ bool parse_args(int argc, char** argv, Opts& o) {
         else if (a == "--chunk") { o.max_tokens = std::atoi(next()); o.chunk_set = true; }
         else if (a == "--max-context") o.max_ctx = std::atoi(next());
         else if (a == "--gpu") o.device = std::atoi(next());
+        else if (a == "--expert-gpu") o.expert_gpu = next();
         else if (a == "--eos") o.eos_csv = next();
         else if (a == "--vram-budget") o.vram_budget_gb = std::atof(next());
         else if (a == "--expert-frac") o.expert_frac = std::atof(next());
@@ -454,6 +457,7 @@ int main(int argc, char** argv) {
     if (vision_on && !eng.enable_mm(err)) { std::fprintf(stderr, "[vision] pictures are off: %s\n", err.c_str()); vision_on = false; }   // before the first forward: the decode graphs capture the M-RoPE table's address
     std::printf("q4lite: mixers state arena %.1f MiB for %d slot(s)\n", eng.state_bytes() / 1048576.0, eng.slots());
     ElasticExperts el_experts;
+    PeerExperts peer_experts;
     if (el_mode == 1) {
         const uint64_t freeb = q4_free_device_bytes(o.device);
         ElasticOptions eopt;
@@ -486,6 +490,21 @@ int main(int argc, char** argv) {
         if (!el_experts.init(f, model, eopt, err)) { std::fprintf(stderr, "elastic experts: %s\n", err.c_str()); return 1; }
         kv_el.set_source(&el_experts);
         for (auto& k : kv_els) k->set_source(&el_experts);
+        if (!o.expert_gpu.empty() && o.expert_gpu != "off" && o.expert_gpu != "none" && o.expert_gpu != "-1" && model.experts_host > 0) {
+            const int peer_dev = std::atoi(o.expert_gpu.c_str());
+            if (peer_dev != o.device) {
+                uint64_t peer_res_mib = 96;
+                if (const char* pr = std::getenv("STRATA_Q4_PEER_RESERVE_MIB")) peer_res_mib = static_cast<uint64_t>(std::max(0, std::atoi(pr)));
+                std::vector<uint8_t> pmask;
+                if (!peer_experts.init(o.device, peer_dev, model, el_experts.peer_view(), o.max_tokens, peer_res_mib << 20, pmask, err)) {
+                    std::fprintf(stderr, "strata-q4-lite: warning: %s (continuing on single GPU)\n", err.c_str());
+                } else if (peer_experts.active()) {
+                    if (!el_experts.set_peer_mask(pmask, err)) { std::fprintf(stderr, "peer mask: %s\n", err.c_str()); return 1; }
+                    model.peer = &peer_experts;
+                    std::printf("%s\n", peer_experts.report().c_str());
+                }
+            }
+        }
         if (model.stager) eng.set_graphs(false);   // the SSD tier syncs the stream at every MoE layer
         std::printf("experts: %d in VRAM (%.2f GiB), %d in pinned host memory (%.2f GiB), ranked by %s; card free before %.2f GiB (elastic)\n", model.experts_vram, model.expert_vram_bytes / 1073741824.0,
                     model.experts_host, model.expert_host_bytes / 1073741824.0, how.c_str(), freeb / 1073741824.0);

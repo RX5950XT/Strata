@@ -115,6 +115,16 @@ struct ExpertTracker {
     virtual bool tick(int n_tokens, cudaStream_t s, std::string& err) = 0;
 };
 
+// Second GPU holding host-spilled experts (--expert-gpu DEV): runs in parallel with the primary GPU's MoE pass.
+struct ExpertPeer {
+    virtual ~ExpertPeer() = default;
+    virtual void set_doorbell(bool on) = 0;
+    virtual void launch_peer_step(int N) = 0;
+    virtual void launch(int il, int N, const float* d0_xr, const int* d0_ridx, const float* d0_rw, cudaStream_t s0) = 0;
+    virtual void join_and_add(int il, int N, float* d0_y, cudaStream_t s0) = 0;
+    virtual std::string report() const = 0;
+};
+
 class GpuModel {
 public:
     GpuModel() = default;
@@ -130,6 +140,7 @@ public:
     ExpertTracker* tracker = nullptr;      // set by the elastic tier when the usage tracking is on
     float* d_usage = nullptr;              // the routed-expert counts since the last tick
     ExpertStager* stager = nullptr;        // set by the elastic tier when some experts live on the drive
+    ExpertPeer* peer = nullptr;            // set by --expert-gpu when spilled experts run on a second GPU
     std::vector<uint8_t> expert_in_vram;   // [il * n_exp + eid]
     // packed copies (int8 codes + fp32 group scales) of every S8_K trunk matrix for the single-token GEMV (gemv_dense); skipped (returns true, nothing built)
     // when less than keep_free bytes of device memory would remain

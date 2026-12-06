@@ -87,9 +87,8 @@ def features(exe: str | None, cfg: dict | None = None, timeout: float = 15.0) ->
     except (OSError, subprocess.SubprocessError):
         found = None
     _FEATURES[key] = found or None
-    if found and found.get("version"):                       # fork: a local build is no installed component; its own word is the engine's version
-        from strata_control import qwen4_family
-        qwen4_family.LOCAL_ENGINE_VERSION = str(found["version"])
+    from strata_control import qwen4_family                  # fork: a local build is no installed component; its own word is the engine's version
+    qwen4_family.LOCAL_ENGINE_VERSION = str(found["version"]) if found and found.get("version") else None   # the engine probed last (a probe without a version clears it)
     return _FEATURES[key]
 
 
@@ -365,6 +364,8 @@ def strata_engine_args(cfg: dict, exe: str | None = None, *, announce: bool = Tr
         out = _without(out, ("--mtp", "--spec", "--spec-min-p", "--batch-mtp"))
     if not cfg.get(qwen4_family.LOOP_CONFIG_KEY):                       # Loop is OFF (no key): no Loop flag of either spelling reaches the engine
         out = _without(out, qwen4_family.ALL_LOOP_FLAGS)
+    if cfg.get("expert_gpu") and "--expert-gpu" not in out:             # dual-GPU: server.py exposes CUDA_VISIBLE_DEVICES=main,expert -> ordinal 1 is the peer card
+        out += ["--expert-gpu", "1"]
     if qwen4_family.VRAM_RESERVE_FLAG not in out:                       # a Windows display card (WDDM): 1536 MB kept free, not the engine's 640 (the display driver pages otherwise); a value of the person's stays
         device = out[out.index("--device") + 1] if "--device" in out[:-1] else None
         out += qwen4_family.vram_reserve_args(cfg.get("backend"), device)

@@ -87,6 +87,7 @@ struct ElasticExperts::Impl {
     const uint8_t** h_tab = nullptr;           // its pinned host mirror
     // ---- the SSD tier: experts beyond the RAM budget stay in the file; a pinned ring holds the ones the current layers selected
     std::vector<uint8_t> is_ssd;
+    std::vector<uint8_t> peer_mask;            // 1: expert is hosted on a peer GPU (--expert-gpu); dev0 slab table holds nullptr so dev0 skips it
     int n_ssd = 0, n_exp = 0;
     std::vector<uint64_t> file_off;            // per key: offset in Section 4 of the file
     uint64_t file_base = 0;
@@ -134,6 +135,7 @@ struct ElasticExperts::Impl {
         for (int64_t k = 0; k < n_exp_total; ++k) {
             const size_t z = static_cast<size_t>(k);
             if (end[z] <= prefix) h_tab[z] = vbase + off[z];
+            else if (!peer_mask.empty() && peer_mask[z]) h_tab[z] = nullptr;
             else if (!is_ssd.empty() && is_ssd[z]) h_tab[z] = slot_of[z] >= 0 ? ring + static_cast<size_t>(slot_of[z]) * stride : nullptr;
             else h_tab[z] = ap(off[z]);
         }
@@ -556,7 +558,7 @@ bool ElasticExperts::tick(int n_tokens, cudaStream_t s, std::string& err) {
         I.score[k] = I.score[k] * ds + d;
         I.longterm[k] = I.longterm[k] * dl + d;
         picks += d;
-        if (I.end[k] <= prefix) on_card += d;
+        if (I.end[k] <= prefix || (!I.peer_mask.empty() && I.peer_mask[k])) on_card += d;
     }
     I.lt_tokens = I.lt_tokens * dl + tk;
     I.tokens_seen += I.tokens_pending;
@@ -575,6 +577,7 @@ bool ElasticExperts::tick(int n_tokens, cudaStream_t s, std::string& err) {
     std::map<uint32_t, std::pair<std::vector<uint32_t>, std::vector<uint32_t>>> cls;   // size -> (card, host)
     for (size_t k = 0; k < n; ++k) {
         if (!I.is_ssd.empty() && I.is_ssd[k]) continue;
+        if (!I.peer_mask.empty() && I.peer_mask[k]) continue;
         const uint32_t sz = static_cast<uint32_t>(I.m->experts[k].body_bytes);
         if (I.end[k] <= cardlim) cls[sz].first.push_back(static_cast<uint32_t>(k));
         else if (I.off[k] >= prefix && I.end[k] <= I.arena_hi) cls[sz].second.push_back(static_cast<uint32_t>(k));
@@ -682,6 +685,25 @@ bool ElasticExperts::stage(int il, int n_pairs, const int* d_ridx, cudaStream_t 
     }
     I.st_wait_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     return true;
+}
+
+ElasticPeerView ElasticExperts::peer_view() const {
+    ElasticPeerView v;
+    if (!p_) return v;
+    v.arena = p_->arena;
+    v.arena_lo = p_->arena_lo;
+    v.arena_hi = p_->arena_hi;
+    v.prefix = p_->prefix_bytes(mapped_, gran_);
+    v.off = &p_->off;
+    v.end = &p_->end;
+    v.is_ssd = &p_->is_ssd;
+    return v;
+}
+
+bool ElasticExperts::set_peer_mask(const std::vector<uint8_t>& mask, std::string& err) {
+    if (!p_) return true;
+    p_->peer_mask = mask;
+    return p_->publish(p_->prefix_bytes(mapped_, gran_), err);
 }
 
 std::string ElasticExperts::report() const {

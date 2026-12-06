@@ -15,6 +15,7 @@
 #pragma once
 
 #include "q4_model.hpp"
+#include "q4_peer.hpp"
 
 #include <cstdint>
 #include <string>
@@ -82,6 +83,8 @@ public:
     double resident_fraction() const;          // experts on the card / all experts (by count)
     uint64_t evicted_chunks() const { return evicted_; }
     uint64_t promoted_chunks() const { return promoted_; }
+    ElasticPeerView peer_view() const;
+    bool set_peer_mask(const std::vector<uint8_t>& mask, std::string& err);
     std::string report() const;
 
 private:

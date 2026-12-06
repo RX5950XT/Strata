@@ -16,7 +16,8 @@ void gemv_s8f(const uint8_t* W, int rows, int K, const float* x, int N, float* o
 // multi-token GEMV over the file form of an S6_K matrix (198-byte superblocks, e.g. GDN qkv/z in verify windows); N = 2..16, K % 256 == 0
 void gemv_s6f(const uint8_t* W, int rows, int K, const float* x, int N, float* out, int out_stride, cudaStream_t s);
 
-// fast Q8_0 dp4a GEMM over a packed S8_K matrix (e.g. DFlash2 drafter lm_head); N = 1..8, K % 256 == 0; xq [N*K], xd [N*(K/32)] scratch
+// fast Q8_0 dp4a GEMM over a packed or file-form S8_K matrix (e.g. DFlash2 drafter lm_head); N = 1..8, K % 256 == 0; xq [N*K], xd [N*(K/32)] scratch
 void gemv_s8_dp4a(const int8_t* q, const float* ep, int rows, int K, const float* x, int8_t* xq, float* xd, int N, float* out, int out_stride, cudaStream_t s);
+void gemv_s8f_dp4a(const uint8_t* W, int rows, int K, const float* x, int8_t* xq, float* xd, int N, float* out, int out_stride, cudaStream_t s);
 
 }  // namespace strata::q4lite::gpu
