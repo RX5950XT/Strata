@@ -29,11 +29,11 @@ namespace strata::prefill {
 namespace {
 
 constexpr int S = strata::core::kCompiledGeometry.ssm_state_size, HK = strata::core::kCompiledGeometry.ssm_k_heads, HV = strata::core::kCompiledGeometry.ssm_v_heads, C = strata::core::kCompiledGeometry.ssm_conv_channels;  // as src/prefill/kernels.cu
-#if defined(__HIPCC__)
-constexpr int KKT_SMEM_BYTES = 2 * 64 * strata::core::kCompiledGeometry.ssm_state_size * (int) sizeof(float);   // 64 KiB: the HIP workgroup LDS limit (swizzled tiles, no row pad)
-#else
-constexpr int KKT_SMEM_BYTES = 2 * 64 * (strata::core::kCompiledGeometry.ssm_state_size + 1) * (int) sizeof(float);
-#endif
+// the kkt kernel's two tiles: padded rows (SWZ = false, 2 * 64 * (S + 1) floats = 66,048 B at S = 128) or swizzled rows with no pad (SWZ = true, exactly
+// 64 KiB).  HIP always swizzles (a workgroup has 64 KiB of LDS); CUDA pads where the card's opt-in allows it and swizzles where it does not: Turing (sm_75,
+// a T4) opts in to 64 KiB per block, 512 B short of the padded tiles ("gdn_chunk kkt: invalid argument" on every prompt of 64 tokens or more)
+template <bool SWZ>
+constexpr int kkt_smem_bytes() { return 2 * 64 * (strata::core::kCompiledGeometry.ssm_state_size + (SWZ ? 0 : 1)) * (int) sizeof(float); }
 constexpr int CH = 64;                              // tokens per chunk (the reference's chunk)
 constexpr int NS = 32;                               // value columns per fwd CTA
 constexpr int NSE = S / NS;                          // 4 slices per head
@@ -77,20 +77,17 @@ __global__ void __launch_bounds__(CH) gdn_chunk_cumsum_kernel(float* __restrict_
 // in f32 (CH x CH per chunk-head; the upper triangle of A and P is never written and never read).  Every
 // decay factor is a decay from a LATER token back to an EARLIER one - <= 1 for a real GDN gate - so nothing
 // here can overflow, and delta stays O(beta v) in the fwd solve (gdn_chunk.hpp derives the form).
+template <bool SWZ>
 __global__ void __launch_bounds__(128) gdn_chunk_kkt_kernel(float* __restrict__ A, float* __restrict__ P,
                                                             const float* __restrict__ h,
                                                             const float* __restrict__ beta,
                                                             const float* __restrict__ gcum, int nchunks) {
     // 2 * CH * SP f32: the k and q tiles (opt-in, > 48 KB).  SP pads the row so the dot loop's row-strided
     // reads do not all land in one shared bank (S = 128 floats is a whole number of bank rows).
-#if defined(__HIPCC__)
-    // HIP: a workgroup has 64 KiB of LDS, so the two tiles are exactly 2 * CH * S floats (no row pad); the bank spread comes from XOR-ing the low 5 bits of the column with the row
-    constexpr int SP = S;
-#define KKT_AT(row, col) ((row) * SP + ((col) ^ ((row) & 31)))
-#else
-    constexpr int SP = S + 1;
-#define KKT_AT(row, col) ((row) * SP + (col))
-#endif
+    // SWZ (HIP's 64 KiB of LDS, a Turing card's 64 KiB opt-in): the two tiles are exactly 2 * CH * S floats (no row pad); the bank spread comes from XOR-ing
+    // the low 5 bits of the column with the row.  Only the addresses differ: every sum reads the same values in the same order
+    constexpr int SP = SWZ ? S : S + 1;
+#define KKT_AT(row, col) ((row) * SP + (SWZ ? ((col) ^ ((row) & 31)) : (col)))
     extern __shared__ float sh[];
     float* ks = sh;
     float* qs = sh + CH * SP;
@@ -127,6 +124,7 @@ __global__ void __launch_bounds__(128) gdn_chunk_kkt_kernel(float* __restrict__ 
             Ap[t * CH + s] = (pk + pk1) * dec * beta[(base + t) * HV + hh];
         }
     }
+#undef KKT_AT
 }
 
 // The chunk-serial scan: one CTA per (v head, 32-column slice), state in registers, all chunks in order.
@@ -573,12 +571,20 @@ void gdn_chunk_recurrence(float* state, const float* h, const float* gate, const
     static std::mutex attr_mu;
     static bool attr_done[64] = {};
     static bool wmma_attr[64] = {};
+    static bool kkt_swz[64] = {};
     {
         std::lock_guard<std::mutex> lk(attr_mu);
         if (dev >= 0 && dev < 64 && !attr_done[dev]) {
-            const cudaError_t ek = cudaFuncSetAttribute(gdn_chunk_kkt_kernel,
-                                                        cudaFuncAttributeMaxDynamicSharedMemorySize,
-                                                        KKT_SMEM_BYTES);
+#if defined(__HIPCC__)
+            kkt_swz[dev] = true;
+#else
+            int optin = 0;
+            if (cudaDeviceGetAttribute(&optin, cudaDevAttrMaxSharedMemoryPerBlockOptin, dev) != cudaSuccess) optin = 0;
+            kkt_swz[dev] = (optin > 0 && optin < kkt_smem_bytes<false>()) || std::getenv("STRATA_GDN_KKT_SWZ") != nullptr;   // =1: the swizzled tiles on any card (A/B)
+#endif
+            const cudaError_t ek = kkt_swz[dev]
+                ? cudaFuncSetAttribute(gdn_chunk_kkt_kernel<true>, cudaFuncAttributeMaxDynamicSharedMemorySize, kkt_smem_bytes<true>())
+                : cudaFuncSetAttribute(gdn_chunk_kkt_kernel<false>, cudaFuncAttributeMaxDynamicSharedMemorySize, kkt_smem_bytes<false>());
 #if !defined(__HIPCC__)
             const cudaError_t ew = cudaFuncSetAttribute(gdn_chunk_wmma_kernel,
                                                         cudaFuncAttributeMaxDynamicSharedMemorySize, WMMA_SMEM);
@@ -592,6 +598,7 @@ void gdn_chunk_recurrence(float* state, const float* h, const float* gate, const
         }
     }
     const bool use_wmma = wmma_ok && forced != 2 && dev >= 0 && dev < 64 && wmma_attr[dev];
+    const bool swz = dev >= 0 && dev < 64 && kkt_swz[dev];
     Ws& w = ws();
     const size_t chunks_total = (size_t) (T64 / CH);
     w.ensure(chunks_total < SEG ? (chunks_total ? chunks_total : 1) : SEG);
@@ -620,8 +627,12 @@ void gdn_chunk_recurrence(float* state, const float* h, const float* gate, const
             check("wmma");
 #endif
         } else {
-            gdn_chunk_kkt_kernel<<<dim3((unsigned) nch, HV), 128, KKT_SMEM_BYTES, cs>>>(
-                w.A, w.P, h + t0 * C, beta + t0 * HV, w.gcum, nch);
+            if (swz)
+                gdn_chunk_kkt_kernel<true><<<dim3((unsigned) nch, HV), 128, kkt_smem_bytes<true>(), cs>>>(
+                    w.A, w.P, h + t0 * C, beta + t0 * HV, w.gcum, nch);
+            else
+                gdn_chunk_kkt_kernel<false><<<dim3((unsigned) nch, HV), 128, kkt_smem_bytes<false>(), cs>>>(
+                    w.A, w.P, h + t0 * C, beta + t0 * HV, w.gcum, nch);
             check("kkt");
         }
         if (prof) {
