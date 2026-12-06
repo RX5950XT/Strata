@@ -87,6 +87,9 @@ def features(exe: str | None, cfg: dict | None = None, timeout: float = 15.0) ->
     except (OSError, subprocess.SubprocessError):
         found = None
     _FEATURES[key] = found or None
+    if found and found.get("version"):                       # fork: a local build is no installed component; its own word is the engine's version
+        from strata_control import qwen4_family
+        qwen4_family.LOCAL_ENGINE_VERSION = str(found["version"])
     return _FEATURES[key]
 
 
@@ -288,6 +291,7 @@ def strata_engine_args(cfg: dict, exe: str | None = None, *, announce: bool = Tr
             print(f"[strata] Qwen4-35B-A3B: {MISSING_REQUIRED_NOTE.format(Path(path).name)}", flush=True)
     out, dropped, i = [], [], 0
     build = qwen4_family.build_of_model_name(cfg.get("model_name")) or qwen4_family.build_of_file(qwen4_family.model_arg(args)) or qwen4_family.DEFAULT_BUILD
+    features(exe, cfg)                                          # fork: asked first, so a local build's version counts for the gated flags below
     wants_pictures = "--vision" in args
     pictures_ok = bool(wants_pictures and qwen4_family.vision_ready(build, cfg.get("backend")) and engine_reads_pictures(exe, cfg))
     if wants_pictures and not pictures_ok and announce:

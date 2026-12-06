@@ -257,14 +257,19 @@ ENGINE_FEATURE_MIN = {"parallel": "0.1.75", "ram_reserve": "0.1.75", "context_1m
 #: A Mac with the released engine under METAL_STREAM_FREE_GB of RAM beyond a quant's files is not offered that quant (it would stream): see metal_ud_hidden.
 
 
+#: fork: the version a run config's own strata-q4-lite (a local build, not an installed component) gave to `--features` (serve/qwen4_kind.features sets it)
+LOCAL_ENGINE_VERSION: str | None = None
+
+
 def installed_engine_version(components=None) -> str | None:
-    """The version of the newest installed q4_lite component (the engine a start uses), None when none is installed or it cannot be read.  Never raises."""
+    """The version of the newest installed q4_lite component (the engine a start uses), None when none is installed or it cannot be read.  Never raises.
+    fork: with no component installed, the version the local engine of the run config reported (LOCAL_ENGINE_VERSION)."""
     try:
         from strata_control import shape_engine
         have = shape_engine.installed(SHAPE, components)
-        return str(have[-1].version) if have else None
+        return str(have[-1].version) if have else LOCAL_ENGINE_VERSION
     except Exception:                                        # noqa: BLE001
-        return None
+        return LOCAL_ENGINE_VERSION
 
 
 def engine_has(feature: str, components=None) -> bool:

@@ -8,7 +8,12 @@
 #include "q4_spec.hpp"
 #include "ling32_kernels.hpp"
 
+#if !defined(STRATA_USE_HIP)
+#include <mma.h>
+#endif
+
 #include <algorithm>
+#include <cstdlib>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -62,6 +67,79 @@ __global__ void swiglu_kernel(const float* __restrict__ g, const float* __restri
     if (i < n) { const float a = g[i]; out[i] = a / (1.0f + expf(-a)) * u[i]; }
 }
 
+// ---- the prompt-chunk projections on TF32 tensor cores (fork; STRATA_Q4_MTP_TF32=0 turns it off)
+// out[t][r] = sum_k W[r][k] * x[t][k] with fp32 accumulation, for rows % 64 == 0, K % 32 == 0 and at least 32 tokens (the drafter's rows of a prompt chunk). Draft steps and verify windows
+// (a few tokens) keep gemv_f32. The drafter's numbers change in the last bits only; the target model verifies every draft, so a greedy output is the same.
+constexpr int kTfM = 64, kTfN = 64, kTfK = 32, kTfLd = kTfK + 4, kTfCl = kTfM + 4;
+__global__ void __launch_bounds__(128) mtp_gemm_tf32_kernel(const float* __restrict__ W, int rows, int K, const float* __restrict__ x, int N, float* __restrict__ out) {
+#if !defined(STRATA_USE_HIP) && defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    using namespace nvcuda;
+    __shared__ __align__(32) float As[kTfM * kTfLd];
+    __shared__ __align__(32) float Bs[kTfN * kTfLd];
+    __shared__ __align__(32) float Cs[kTfN * kTfCl];
+    const int warp = threadIdx.x >> 5, tid = threadIdx.x;
+    const int r0 = blockIdx.x * kTfM, t0 = blockIdx.y * kTfN;
+    wmma::fragment<wmma::accumulator, 16, 16, 8, float> acc[4];
+#pragma unroll
+    for (int q = 0; q < 4; ++q) wmma::fill_fragment(acc[q], 0.0f);
+    for (int k0 = 0; k0 < K; k0 += kTfK) {
+        for (int i = tid; i < kTfM * (kTfK / 4); i += 128) {
+            const int r = i / (kTfK / 4), c4 = (i % (kTfK / 4)) * 4;
+            *reinterpret_cast<float4*>(As + r * kTfLd + c4) = *reinterpret_cast<const float4*>(W + static_cast<size_t>(r0 + r) * K + k0 + c4);
+            const float4 z = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+            *reinterpret_cast<float4*>(Bs + r * kTfLd + c4) = t0 + r < N ? *reinterpret_cast<const float4*>(x + static_cast<size_t>(t0 + r) * K + k0 + c4) : z;
+        }
+        __syncthreads();
+#pragma unroll
+        for (int kk = 0; kk < kTfK; kk += 8) {
+            wmma::fragment<wmma::matrix_a, 16, 16, 8, wmma::precision::tf32, wmma::row_major> fa;
+            wmma::load_matrix_sync(fa, As + warp * 16 * kTfLd + kk, kTfLd);
+#pragma unroll
+            for (int e = 0; e < fa.num_elements; ++e) fa.x[e] = wmma::__float_to_tf32(fa.x[e]);
+#pragma unroll
+            for (int q = 0; q < 4; ++q) {
+                wmma::fragment<wmma::matrix_b, 16, 16, 8, wmma::precision::tf32, wmma::col_major> fb;
+                wmma::load_matrix_sync(fb, Bs + q * 16 * kTfLd + kk, kTfLd);
+#pragma unroll
+                for (int e = 0; e < fb.num_elements; ++e) fb.x[e] = wmma::__float_to_tf32(fb.x[e]);
+                wmma::mma_sync(acc[q], fa, fb, acc[q]);
+            }
+        }
+        __syncthreads();
+    }
+#pragma unroll
+    for (int q = 0; q < 4; ++q) wmma::store_matrix_sync(Cs + q * 16 * kTfCl + warp * 16, acc[q], kTfCl, wmma::mem_col_major);   // Cs[token][row]
+    __syncthreads();
+    for (int i = tid; i < kTfN * kTfM; i += 128) {
+        const int t = i / kTfM, r = i % kTfM;
+        if (t0 + t < N) out[static_cast<size_t>(t0 + t) * rows + r0 + r] = Cs[t * kTfCl + r];
+    }
+#endif
+}
+
+bool mtp_tf32_on() {
+#if defined(STRATA_USE_HIP)
+    return false;
+#else
+    static const bool on = [] {
+        const char* e = std::getenv("STRATA_Q4_MTP_TF32");
+        if (e && e[0] == '0') return false;
+        int dev = 0, major = 0;
+        if (cudaGetDevice(&dev) != cudaSuccess || cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess) { (void) cudaGetLastError(); return false; }
+        return major >= 8;
+    }();
+    return on;
+#endif
+}
+
+void mgemv(const float* W, int rows, int K, const float* x, int N, float* out, cudaStream_t s) {
+    if (N >= 32 && rows % kTfM == 0 && K % kTfK == 0 && mtp_tf32_on()) {
+        mtp_gemm_tf32_kernel<<<dim3(rows / kTfM, (N + kTfN - 1) / kTfN), 128, 0, s>>>(W, rows, K, x, N, out);
+        return;
+    }
+    L::gemv_f32(W, rows, K, x, N, out, s);
+}
+
 }  // namespace
 
 struct Q4Mtp::Impl {
@@ -101,6 +179,8 @@ struct Q4Mtp::Impl {
     int* ridx = nullptr;
     gpu::GroupWork gw;
     bool have_gw = false;
+    unsigned tc_mask = 0;           // the codes of the sidecar's experts
+    bool tc = false;                // prompt chunks of >= 64 tokens: the tensor-core grouped kernels (fork; STRATA_Q4_MTP_TC=0 keeps the scalar ones)
     double load_seconds = 0;
     std::map<std::string, double> prof;
     long prof_calls = 0;
@@ -138,15 +218,20 @@ struct Q4Mtp::Impl {
 
     void hc_read(const Hc& w, const float* R, int n, bool inject, float* xout) {
         gpu::hc_norm(R, w.norm, n, c.hc, c.D, c.eps, hn, s);
-        L::gemv_f32(w.down, c.hc_rank, c.hcD(), hn, n, t, s);
+        mgemv(w.down, c.hc_rank, c.hcD(), hn, n, t, s);
         gpu::hc_down_act(t, n, c.hc_rank, c.hc, s);
-        L::gemv_f32(w.up, c.hcD(), c.hc_rank, t, n, u, s);
+        mgemv(w.up, c.hcD(), c.hc_rank, t, n, u, s);
         gpu::hc_mix(u, hn, n, c.hc, c.D, xout, s);
-        if (inject) L::gemv_f32(w.inject, c.hc, c.hcD(), hn, n, raw, s);
+        if (inject) mgemv(w.inject, c.hc, c.hcD(), hn, n, raw, s);
     }
     void moe_routed(int n) {
         const int P = n * c.top_k;
-        if (n >= 16 && have_gw) {
+        if (n >= 64 && have_gw && tc) {
+            gpu::grouped_tc_route(gw, ridx, P, s);
+            gpu::grouped_tc_gu(gw, sec4, d_experts, 0, slab_tab, P, c.top_k, c.D, c.I_moe, xr, gu, 0, tc_mask, s);
+            gpu::moe_act(sec4, d_experts, 0, ridx, gu, n, c.top_k, c.I_moe, 0.0f, false, act, false, s, slab_tab);
+            gpu::grouped_tc_dn(gw, sec4, d_experts, 0, slab_tab, P, c.top_k, c.D, c.I_moe, act, ye, 0, tc_mask, s);
+        } else if (n >= 16 && have_gw) {
             gpu::grouped_route(gw, ridx, P, s);
             gpu::grouped_gu(gw, sec4, d_experts, 0, slab_tab, P, c.top_k, c.D, c.I_moe, xr, gu, s);
             gpu::moe_act(sec4, d_experts, 0, ridx, gu, n, c.top_k, c.I_moe, 0.0f, false, act, false, s, slab_tab);
@@ -179,6 +264,8 @@ bool Q4Mtp::load(const Q4File& f, int device, std::string& err) {
     Impl& I = *p_;
     const auto t0 = std::chrono::steady_clock::now();
     I.c = f.cfg();
+    I.tc_mask = 0;
+    I.tc = false;
     I.device = device;
     const Q4Cfg& c = I.c;
     if (!cu_ok(cudaSetDevice(device), "cudaSetDevice", err)) return false;
@@ -254,6 +341,7 @@ bool Q4Mtp::load(const Q4File& f, int device, std::string& err) {
             ExpertDesc d;
             d.gu_code = en.gu_code_id;
             d.dn_code = en.dn_code_id;
+            I.tc_mask |= (1u << d.gu_code) | (1u << d.dn_code);
             d.dn_off = static_cast<int>(sx + en.dn_offset);
             d.body_bytes = static_cast<int>((sx + en.dn_offset + dn_b + 255) / 256 * 256);
             d.off = cur;
@@ -282,6 +370,13 @@ bool Q4Mtp::load(const Q4File& f, int device, std::string& err) {
             !cu_ok(cudaMalloc(reinterpret_cast<void**>(&I.slab_tab), slabs.size() * sizeof(void*)), "MTP slab table", err) ||
             !cu_ok(cudaMemcpy(I.slab_tab, slabs.data(), slabs.size() * sizeof(void*), cudaMemcpyHostToDevice), "MTP slab table H2D", err))
             return false;
+    }
+    {
+        const char* e = std::getenv("STRATA_Q4_MTP_TC");
+        bool ok = !(e && e[0] == '0') && I.tc_mask != 0 && gpu::grouped_tc_available(device);
+        for (int code = 0; code < 32 && ok; ++code)
+            if ((I.tc_mask >> code) & 1u) ok = gpu::grouped_tc_code_ok(code);
+        I.tc = ok;
     }
     cudaDeviceSynchronize();
     I.load_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -431,20 +526,20 @@ bool Q4Mtp::Impl::body(int n, const float* d_R, const int* ids_dev, int mode, in
     }
     L::fwht128(E, Ex, n, D, s);
     rms_rows_kernel<<<n, 256, 0, s>>>(Ex, emb_n1, D, c.eps, en);
-    L::gemv_f32(fc_emb, D, D, en, n, e2, s);
+    mgemv(fc_emb, D, D, en, n, e2, s);
     // h2 = fc_hidden @ rmsnorm_flat(R) per stream; Rm = h2 + e2
     sec("embed_fc_emb");
     rms_rows_kernel<<<n, 256, 0, s>>>(d_R, hid_n1, HD, c.eps, HN);
-    L::gemv_f32(fc_hid, D, D, HN, n * c.hc, H2, s);
+    mgemv(fc_hid, D, D, HN, n * c.hc, H2, s);
     add_bcast_kernel<<<dim3((HD + 255) / 256, n), 256, 0, s>>>(H2, e2, c.hc, D, Rm);
     // attention half
     sec("fc_hid");
     hc_read(ahc, Rm, n, true, x);
     sec("hc_attn");
-    L::gemv_f32(wq, 2 * c.q_dim(), D, x, n, pq, s);
-    L::gemv_f32(wk, c.kv_dim(), D, x, n, pk, s);
-    L::gemv_f32(wv, c.kv_dim(), D, x, n, pv, s);
-    L::gemv_f32(w_ix, as.ix_width(), D, x, n, pix, s);
+    mgemv(wq, 2 * c.q_dim(), D, x, n, pq, s);
+    mgemv(wk, c.kv_dim(), D, x, n, pk, s);
+    mgemv(wv, c.kv_dim(), D, x, n, pv, s);
+    mgemv(w_ix, as.ix_width(), D, x, n, pix, s);
     sec("qkv_gemv");
     if (mode == 0) {
         if (!attn_run(as, aw, ast, asc, pq, pk, pv, pix, n, pos0, po, s, err, aopt, nullptr)) return false;
@@ -453,19 +548,19 @@ bool Q4Mtp::Impl::body(int n, const float* d_R, const int* ids_dev, int mode, in
         if (mode == 2 && !attn_window_commit_dev(as, aw, ast, win, vb, n, keep_dev, s, err)) return false;
     }
     sec("attn_run");
-    L::gemv_f32(wo, D, c.q_dim(), po, n, y, s);
+    mgemv(wo, D, c.q_dim(), po, n, y, s);
     gpu::hc_inject(Rm, y, raw, n, c.hc, D, s);
     // MoE half
     sec("o_inject");
     hc_read(mhc, Rm, n, true, x);
     sec("hc_mlp");
-    L::gemv_f32(router, c.n_exp, D, x, n, rlog, s);
+    mgemv(router, c.n_exp, D, x, n, rlog, s);
     gpu::route_topk(rlog, n, c.n_exp, c.top_k, c.norm_topk, ridx, rw, s);
-    L::gemv_f32(sh_g, c.I_shared, D, x, n, shg, s);
-    L::gemv_f32(sh_u, c.I_shared, D, x, n, shu, s);
+    mgemv(sh_g, c.I_shared, D, x, n, shg, s);
+    mgemv(sh_u, c.I_shared, D, x, n, shu, s);
     swiglu_kernel<<<(n * c.I_shared + 255) / 256, 256, 0, s>>>(shg, shu, n * c.I_shared, sha);
-    L::gemv_f32(sh_d, D, c.I_shared, sha, n, shy, s);
-    L::gemv_f32(sh_gate, 1, D, x, n, sg, s);
+    mgemv(sh_d, D, c.I_shared, sha, n, shy, s);
+    mgemv(sh_gate, 1, D, x, n, sg, s);
     sec("router_shared");
     L::fwht128(x, xr, n, D, s);
     moe_routed(n);
