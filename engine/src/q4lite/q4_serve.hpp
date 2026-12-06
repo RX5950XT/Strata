@@ -22,6 +22,7 @@
 
 #include "q4_engine.hpp"
 #include "q4_mtp.hpp"
+#include "q4_df2.hpp"
 #include "q4_vision.hpp"
 
 #include <algorithm>
@@ -54,6 +55,7 @@ struct ServeCfg {
     int vram_ranks = 0, host_ranks = 0;
     double h2d_mb_per_tok = 0.0;                      // expert bytes the kernels read from host memory per decoded token (tier B), reported in STAT
     Q4Mtp* mtp = nullptr;                             // the MTP drafter (--mtp): speculative decoding, `spec=mtp` in INFO
+    Q4Df2* df2 = nullptr;                             // the DFlash2 block drafter (--df2) instead: `spec=dflash2` in INFO
     int spec_k = 2;                                   // drafts per round
     int n_embd = 2048;                                // the model width (the picture rows must match it)
     int slots = 1;                                    // --parallel N: batch slots (q4_serve_batch.hpp); 1 = the single-request loop below
@@ -338,7 +340,7 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
     using namespace serve_detail;
     const int V = cfg.vocab, max_ctx = cfg.max_ctx;
     proto("INFO engine=strata-q4-lite-serve-0 arch=qwen4exp_q4_lite backend=cuda model=%s layers=%d vocab=%d chunk=%d session_reuse=1 tier=%s vram_ranks=%d host_ranks=%d spec=%s images=%d loop=%d%s%s",
-          cfg.model_base.c_str(), cfg.layers, V, cfg.chunk, cfg.tier.c_str(), cfg.vram_ranks, cfg.host_ranks, cfg.mtp ? "mtp" : "off", cfg.vision && E.mm_enabled() ? 1 : 0, cfg.loop_passes >= 2 ? 1 : 0,
+          cfg.model_base.c_str(), cfg.layers, V, cfg.chunk, cfg.tier.c_str(), cfg.vram_ranks, cfg.host_ranks, cfg.df2 ? "dflash2" : cfg.mtp ? "mtp" : "off", cfg.vision && E.mm_enabled() ? 1 : 0, cfg.loop_passes >= 2 ? 1 : 0,
           cfg.loop_passes >= 2 ? (" loop_passes=" + std::to_string(cfg.loop_passes)).c_str() : "", cfg.extra_info.c_str());
     proto("READY %d stop", max_ctx);
 
@@ -352,8 +354,9 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
     std::vector<float> lg;
     std::vector<int> cnt;
     std::unique_ptr<SpecDecoder> spec;
-    if (cfg.mtp) spec.reset(new SpecDecoder(E, *cfg.mtp, cfg.spec_k));
-    if (spec && cfg.lookup.enabled()) {
+    if (cfg.df2) spec.reset(new SpecDecoder(E, *cfg.df2));
+    else if (cfg.mtp) spec.reset(new SpecDecoder(E, *cfg.mtp, cfg.spec_k));
+    if (spec && !cfg.df2 && cfg.lookup.enabled()) {
         spec->set_lookup(cfg.lookup, static_cast<size_t>(max_ctx) + 4096);
         std::string werr;
         if (cfg.lookup.warm && !spec->warm(werr)) { proto("ERR lookup warm-up: %s", werr.c_str()); return 1; }
@@ -411,6 +414,7 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
         }
         if (cfg.loop_passes >= 2) { E.set_loop_bypass(bypass); res_bypass = bypass; }
         if (spec) spec->resume_at(start);   // keeps the drafter only when it covers exactly the resident positions
+        if (spec) spec->prompt_len(T0);
         tok.assign(q.ids.begin(), q.ids.end());
         if (start > 0) proto("RESUME %d", start);
 
