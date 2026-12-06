@@ -146,7 +146,7 @@
 
 另在 D 槽新增初始 64 GiB、最大 96 GiB 分頁檔；C 槽保留原本 1,000／40,000 MiB，沒有重開 Windows。重載模型後 D 槽實際配置仍為 64 GiB，commit 餘裕從約 1–2 GiB 增至約 65 GiB。主卡快取從 1,780 槽增至 2,018 槽（3.61 → 4.09 GiB），副卡仍是 2,499 槽；尚未達 auto 預估的 3,362 主卡槽位，CUDA 可用 VRAM 的低餘裕警告仍存在。分頁檔增加的是 commit 額度與磁碟占用，不是實體 RAM。
 
-保留設定後完整預填、沒有重用 prompt，各生成 400 tokens：100,013 input 為預填 1,045.9／解碼 35.9 tok/s；200,014 input 為 1,031.6／31.9 tok/s。各測一次，不能把不同輪次的速度差全歸給某個設定；優先權的增益以交錯測試為準。測後 `/health` 為 `ok`，commit 最低仍有約 60.8 GiB。完整數據與硬體取樣：[調整測試](../bench/results/2026-10-13-local-5060ti-3060ti-orca-context/tuning-after-pagefile/README.md)、[完整 100k／200k](../bench/results/2026-10-13-local-5060ti-3060ti-orca-context/optimized/README.md)。
+保留設定後完整預填、沒有重用 prompt，各生成 400 tokens：100,013 input 為預填 1,045.9／解碼 35.9 tok/s；200,014 input 為 1,031.6／31.9 tok/s。各測一次，不能把不同輪次的速度差全歸給某個設定；優先權的增益以交錯測試為準。測後 `/health` 為 `ok`，commit 最低仍有約 60.8 GiB。完整數據與硬體取樣：[調整測試](bench-results/2026-10-13-local-5060ti-3060ti-orca-context/tuning-after-pagefile/README.md)、[完整 100k／200k](bench-results/2026-10-13-local-5060ti-3060ti-orca-context/optimized/README.md)。
 
 `build-dual.bat` 通過 CUDA sm_86／sm_120 編譯；`tools/test_windows_priority.py` 通過預設、停用、錯誤值、實際優先權與 Windows API 失敗測試，並確認 worker 分流前就套用。未驗證 HIP／SYCL、模型逐 token 相同或長時間穩定性。
 
@@ -154,11 +154,11 @@
 
 再測 MTP 門檻 0.3／0.5／0.7、pool workers 7／5／4／2、host 核心 first／last 與兩組 adaptive cache 參數，沒有保留新設定。`last` 在短提示詞有增益，但回到正常 `expert-cache auto`、實際同為 1780 槽時，100k／200k 解碼只有 31.6／33.6 tok/s；還原 `first` 後為 36.8／34.4，沒有重現短測加速。背景負載有波動，這只能說本輪證據不足以採用。
 
-最後原設定完整預填、各生成 400 tokens、prompt 重用 0：100,013 input 為預填 1053.6／解碼 36.8 tok/s；200,013 input 為 1046.0／34.4 tok/s。各一次、temperature 0、seed 123，是原配置重測，不能算本輪的新增益。此時主卡為 1780 槽、副卡 2499 槽，啟動完成有 572 MiB CUDA0 VRAM 餘裕，commit 最低 61.2 GiB，服務與兩個 AboveNormal 行程核對正常。[完整校準與還原紀錄](../bench/results/2026-10-14-local-5060ti-3060ti-orca-tuning/README.md)。
+最後原設定完整預填、各生成 400 tokens、prompt 重用 0：100,013 input 為預填 1053.6／解碼 36.8 tok/s；200,013 input 為 1046.0／34.4 tok/s。各一次、temperature 0、seed 123，是原配置重測，不能算本輪的新增益。此時主卡為 1780 槽、副卡 2499 槽，啟動完成有 572 MiB CUDA0 VRAM 餘裕，commit 最低 61.2 GiB，服務與兩個 AboveNormal 行程核對正常。[完整校準與還原紀錄](bench-results/2026-10-14-local-5060ti-3060ti-orca-tuning/README.md)。
 
 ### CPU／RAM 分離實測（2026-10-14）
 
-後續 CPU／RAM 分離實測（2026-10-14）：直接連結既有 CPU kernels，讓四個相同 orca experts 反覆留在 8.70 MB CPU 快取，或從 557 MB 工作集讀 RAM；輸出逐位元相同。同一程序內快速配對後，移除大部分 RAM 讀取只省約 21–27% 的 pool 時間，gate/up 仍是最大階段，顯示 CPU 側處理為主、RAM 供料次之。GPU DMA 占用供料時，RAM 組又比快取組受影響更多，因此記憶體競爭也確實存在。這是 CPU expert 路徑的判定，不能當成整段 decode 的純算術百分比。[完整對照、原始數據與還原紀錄](../bench/results/2026-10-14-local-5700x-cpu-ram/README.md)。
+後續 CPU／RAM 分離實測（2026-10-14）：直接連結既有 CPU kernels，讓四個相同 orca experts 反覆留在 8.70 MB CPU 快取，或從 557 MB 工作集讀 RAM；輸出逐位元相同。同一程序內快速配對後，移除大部分 RAM 讀取只省約 21–27% 的 pool 時間，gate/up 仍是最大階段，顯示 CPU 側處理為主、RAM 供料次之。GPU DMA 占用供料時，RAM 組又比快取組受影響更多，因此記憶體競爭也確實存在。這是 CPU expert 路徑的判定，不能當成整段 decode 的純算術百分比。[完整對照、原始數據與還原紀錄](bench-results/2026-10-14-local-5700x-cpu-ram/README.md)。
 
 ## 併入上游 0.1.44.1（2026-10-17）
 
@@ -282,14 +282,23 @@ Balanced 的專家有 18.2 GiB，5060 Ti 只放得下一半，剩下 7.6 GiB 放
 | 草稿模型照設定檔用 causal 注意力（`is_causal: true`；`STRATA_DF2_CAUSAL=0` 改回雙向） | 每輪猜中 2.89 → 2.95 |
 | 實測成本只在比預估高 1.6 倍以上時才拿來挑視窗（`STRATA_DF2_MEASURE_MIN`） | Compact 不再被雜訊拖慢，Balanced 長文照樣受益 |
 | 合計 | 四題平均 114.6 → 125.7 tok/s（一般解碼 81.5）；程式那題 130 → 152 |
+| 草稿模型的 context 和下一段草稿合成一個 CUDA Graph；貪婪解碼時直接排在驗證後面，GPU 自己讀 keep 和下一個 token，一輪只等 CPU 一次（`STRATA_DF2_CHAIN=0` 可關） | 上限 32K：116–120 → 123 tok/s；上限 204,800 和 Balanced 在雜訊內 |
+| 窗口不划算時改走一般解碼 16 步（context 照樣餵給草稿模型），再試一次草稿（`STRATA_DF2_PLAIN=0` 可關）；只在實測成本已啟用時才會發生 | Compact 200K：DFlash2 由一般解碼的 ×0.97 → ×1.01 |
 
 Balanced 同樣四題：一般解碼 66.0、DFlash2 94.8 tok/s。
 
 試過沒用、已拿掉：同一個專家的幾個 token 一起算（重複的專家太少，反而慢 3–7%）；專家的輸入改成 int8（驗證快 1 ms，但結果改變、猜中率下降，總速度打平）；開「思考」模式（每輪猜中 3.81 → 2.97）；把信心校正從 0.90 調到 0.80（變慢）。
 
-**為什麼猜中率比官方低**：官方說明在 GSM8K 每輪猜中 5.8、HumanEval 4.9、MT-Bench 3.0。我們程式題 3.9、文章 2.3–2.5。草稿模型是照原版 Qwen4 訓練的，這裡用的是去拒答版，量化也不同（官方用 NVFP4），回答的用字和原版不一樣，所以猜得比較不準。這要重新訓練草稿模型才能改善。
+**為什麼猜中率比官方低**：官方說明在 GSM8K 每輪猜中 5.8、HumanEval 4.9、MT-Bench 3.0。我們程式題 3.9、文章 2.3–2.5。去拒答不是主因：SC117 只改了 L8–L33 的 52 個 dense 矩陣和 6,656 個專家的 `down_proj`，其餘和官方一樣；別人把同一個草稿模型用在去拒答版上，也說猜中率不掉（[davetha 的模型卡](https://huggingface.co/davetha/Qwen4-35B-A3B-Uncensored-Radiance-IQ4R-V4-DFlash2)）。比較可能的原因有兩個：一是 Compact 大量用 1.5 和 2 位元，官方是 NVFP4，量化越重，大模型越容易選到和草稿不同的字；二是題目不同，官方的高分來自數學和程式題，文章類的 MT-Bench 官方也只有 3.0。Hugging Face 上沒有為 SC117 另外訓練的草稿模型，Qwen4-35B-A3B 也沒有 DSpark 草稿模型。
 
-**每輪還剩的時間**：一輪約 25 ms，其中 GPU 空等約 3 ms，大部分是 Windows（WDDM）送出 CUDA Graph 的延遲（每次約 0.4 ms），要省下來得把「驗證→草稿」整段搬到 GPU 上、不經過 CPU。200K 時一次驗證要 28–35 ms，DFlash2 在 Compact 200K 只和一般解碼打平。
+**每輪還剩的時間**：一輪約 25 ms。合併成一個 graph 之前，GPU 每輪空等約 5.5 ms（nsys，Compact 程式題）；餵 context 的 27 個小 kernel 和一次 CPU 等待已經拿掉。剩下的是 Windows（WDDM）送出 CUDA Graph 的延遲，以及每輪一次讀回結果；窗口要多大要看草稿的信心值，所以這一次等待省不掉。
+
+注意：同一台機器上，桌面程式（NVIDIA Broadcast、瀏覽器等）占用 5060 Ti 約 1.3 GB 時，Compact 放不下 1.44 GB 的 packed S8 副本，改走 file-form kernel，一般解碼從 81 降到 75–78 tok/s。這是環境，不是引擎改動造成的。
+
+**實際聊天（溫度大於 0）**：經 `server.py`，同一題程式碼，溫度 0 是 128–140 tok/s，溫度 0.7 是 118–120 tok/s。取樣時每輪要把整份機率（8 × 248,320 個數）傳回 CPU 處理，所以比較慢。
+這份機率改放進一塊固定的主機記憶體（pinned）、每輪重用之後，同一題重測（Compact、5060 Ti、2026-12-07，
+各 3 次）：溫度 0 是 155–177 tok/s，溫度 0.7 是 144–171 tok/s（回答長短不同，44–74 字）。兩次測試的背景負載不同，
+這個差距不全是改動帶來的，但取樣沒有變慢。
 
 **看圖**：經 `server.py` 送一張「左紅圓、右藍方」的圖，Compact 和 Balanced 都答對（「a red circle on the left and a blue square on the right」）。
 

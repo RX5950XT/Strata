@@ -4,7 +4,7 @@ Raw results and short reports from measurement runs, one folder per run, named b
 the Strata version, hardware and method of its own day, and none is a statement about a later release. Current numbers are in the
 [docs](../README.md) and the [README](../../README.md); how to measure is in [BENCHMARK_PROTOCOL.md](../BENCHMARK_PROTOCOL.md).
 
-This page is built by `python tools/bench_results_index.py` (`--check` fails when a folder is missing from it). 165 folders and 3 loose files, 2300 files in all.
+This page is built by `python tools/bench_results_index.py` (`--check` fails when a folder is missing from it). 171 folders and 3 loose files, 2550 files in all.
 
 
 ## 2026-09
@@ -16,7 +16,9 @@ This page is built by `python tools/bench_results_index.py` (`--check` fails whe
 | [2026-09-27-cache-parity](2026-09-27-cache-parity/) | 2026-09-27: expert cache on vs off (issue #23) | 1 |
 | [2026-09-27-esp](2026-09-27-esp/) | 2026-09-27: the experimental-speed-projection control vector | 5 |
 | [2026-09-27-kv-q4](2026-09-27-kv-q4/) | 2026-09-27: Q4_0 KV with Hadamard rotation (PR #21, --kv q4_0) | 1 |
+| [2026-09-27-tune](2026-09-27-tune/) | ISTA benchmark：Stage 1–4 | 149 |
 | [2026-09-28-coder](2026-09-28-coder/) | The GSQ-RCO Coder (256 of 512 experts) on Strata | 2 |
+| [2026-09-28-orca-ctx](2026-09-28-orca-ctx/) | orca IQ3_XXS 各長度上下文：預填與解碼（引擎 0.1.15 合併版，2026-09-28） | 15 |
 | [2026-09-28-prefill-speed](2026-09-28-prefill-speed/) | Faster prompt reading (engine 0.1.13) | 1 |
 | [2026-09-28-rope-scaling](2026-09-28-rope-scaling/) | Rope scaling: needle recall past the trained 262K | 10 |
 | [2026-09-28-speed-0114](2026-09-28-speed-0114/) | Speed with engine 0.1.14 | 3 |
@@ -156,8 +158,12 @@ This page is built by `python tools/bench_results_index.py` (`--check` fails whe
 | [2026-10-12-community-gfx1103](2026-10-12-community-gfx1103/) | Radeon 780M (gfx1103) on ROCm 10.1: dot4 + WMMA + a hipBLASLt table (2026-10-12) | 23 |
 | [2026-10-12-hc-persist-gfx1030](2026-10-12-hc-persist-gfx1030/) | STRATA_HC_PERSIST=1: the verifier's hyper-connection read as one persistent kernel (gfx1030) | 2 |
 | [2026-10-12-p40-sm61-kernels](2026-10-12-p40-sm61-kernels/) | Tesla P40 (sm_61): wide dequantization, the dense GEMMs as cublasSgemm (opt-in), expert mode 8 and a matvec table (2026-10-12) | 16 |
+| [2026-10-13-local-5060ti-3060ti-orca-context](2026-10-13-local-5060ti-3060ti-orca-context/) | 本機 orca 長上下文速度 | 22 |
+| [2026-10-14-local-5060ti-3060ti-orca-tuning](2026-10-14-local-5060ti-3060ti-orca-tuning/) | orca 後續解碼調整實測 | 15 |
+| [2026-10-14-local-5700x-cpu-ram](2026-10-14-local-5700x-cpu-ram/) | CPU 計算與 RAM 供料的分離實測 | 36 |
 | [2026-10-20-0.2.1-bench](2026-10-20-0.2.1-bench/) | First real strata bench run on the released 0.2.1 (terminal 0.2.1, engine 0.1.46 cuda12 Linux packages) | 43 |
 | [2026-10-20-0.2.1-idle-gpu](2026-10-20-0.2.1-idle-gpu/) | The idle GPUs (proposal 2507-0): what the existing switches do on NVIDIA | 15 |
+| [2026-10-26-colab-g4-ds41](2026-10-26-colab-g4-ds41/) | DeepSeek-V4.1-Flash Uncensored IQ2_XXS on a Colab G4 (2026-10-26) | 13 |
 
 ## 2026-11
 

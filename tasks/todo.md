@@ -6,8 +6,9 @@
 - [x] 設定 `configs/strata-qwen4-35b-a3b-balanced-abliterated.json`：`expert_gpu`＋`--expert-gpu 1`＋DFlash2 開。修兩個既有測試失敗（`LOCAL_ENGINE_VERSION` 跨測試殘留、CONFIG_KEYS 少 DF2）；Qwen4／q4 相關 505 項過。
 - [x] Balanced 長文：被擠到系統記憶體的專家改由 3060 Ti 自己讀（`STRATA_Q4_PEER_HOST=1`），200K 解碼 38.4→51.5、DFlash2 30.0→55.2。
 - [x] DFlash2 提速：驗證用多列 GEMV（`k_s8_nt`，逐位元相同）、草稿 causal、實測成本超過預估 1.6 倍才採用；Compact 四題 114.6→125.7、程式 152 tok/s。試過沒效已拿掉：專家分組、專家 int8 輸入、思考模式。新版已裝到 engine-local（舊版 `strata-q4-lite-pre-df2fast.exe`），12/06 晚上矩陣在 docs/DUAL-GPU.md。
-- [ ] 還能做：「驗證→草稿」整段留在 GPU（每輪省約 3 ms 的 WDDM 空等）；猜中率低是去拒答版和草稿模型不合，要重新訓練草稿。Compact 200K DFlash2 ×0.97。
-- [ ] 既有：投機與不投機在長文會分岔（MTP 也有）。HIP／SYCL／Metal 沒編。
+- [x] 12/07：草稿 context＋下一段草稿合成一個 graph、貪婪時排在驗證後面（`STRATA_DF2_CHAIN`，32K 116–120→123）；不划算時走一般解碼 16 步（`STRATA_DF2_PLAIN`，Compact 200K ×0.97→×1.01）；graph 建立那幾輪不算進實測成本。取樣模式的機率改用 pinned buffer（server 溫度 0.7：144–171 tok/s，沒變慢）。已裝到 engine-local（上一版 `strata-q4-lite-6a4d576.exe`）。q4-lite 的 HIP（gfx1100／gfx1201）在 WSL 編過：補 `hip_compat/cuda_bf16.h`、門鈴改 `__hip_atomic`；q4-lite 沒有 SYCL／Metal 版。
+- [x] `tools/check`：補 20 個、刪 293 個沒程式讀的設定登記；文件連結、bench 索引修好；cmake-cpu 要用 VS 的 ninja（MSYS2 的 ninja 會崩）。既有失敗：host-test 9、py-serve 2（Inkling）、py-tests 3（Inkling 原始碼 2、control install 1）、py-tools 約 20（calibrate、qi21、conversation_cache 等，都不讀這次改的檔案）且跑到 `test_qwen4_install_parts` 整個結束；snapshot、py-tests 在這台超過時間上限。
+- [ ] 既有：投機與不投機會分岔（舊版同點分岔）；Balanced 雙卡連一般解碼都不是每次一樣（第 1 個 token 就可能換）。猜中率低不是去拒答（SC117 只改 L8–L33 少數權重），是重量化＋題型；HF 沒有 SC117 專用或 Qwen4 DSpark 草稿。可試 DMTP（MTP 猜第 1 字＋DFlash2 接後面，arXiv 2611.37561）。
 
 # q4-lite 移植 DFlash2（12/06，分支 `feat/q4lite-dflash2`，已完成並部署）
 
