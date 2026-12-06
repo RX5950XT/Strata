@@ -137,3 +137,5 @@ node_modules/
 /engine/*.exe
 /engine/*.dll
 /engine/BUILD.json*
+# scratch folder of local audit scripts (never committed)
+_tmp_audit/
