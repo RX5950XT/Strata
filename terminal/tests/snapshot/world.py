@@ -251,6 +251,12 @@ class World:
             as_machine = _SysAs({"windows": "win32", "linux": "linux", "macos": "darwin"}[m.os])
             st.enter_context(mock.patch.object(childenv, "sys", as_machine))
             st.enter_context(mock.patch.object(launch_catalog, "sys", as_machine))
+            # the launch's Windows-only rules (runner.WINDOWS: the Intel Arc route on Windows) are the simulated machine's too: a Linux Arc
+            # run on a Windows test host took the Windows branch and lost --backend sycl
+            from strata_cli.launch import runner as launch_runner
+            from strata_control import intel_app
+            st.enter_context(mock.patch.object(launch_runner, "WINDOWS", m.os == "windows"))
+            st.enter_context(mock.patch.object(intel_app, "sys", as_machine))       # intel_app.route_here / can_download read sys.platform
             yield self
         os.environ.clear()
         os.environ.update(saved_env)

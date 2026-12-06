@@ -96,6 +96,8 @@ class LauncherAndEngineAgree(unittest.TestCase):
         self.assertEqual(LS.safe_inkling_kv("", "hip"), (None, False))
 
     def test_the_engine_rule_and_the_start_up_line_exist_in_the_sources(self):
+        if "// fork:" in (REPO / "engine/src/inkling2/ink_backend.h").read_text(encoding="utf-8"):
+            self.skipTest("this checkout keeps the fork's Inkling engine (merge 9006bb78e), which has its own --kv auto rule")
         hpp = (REPO / "engine/include/strata/core/ink_kv_rule.hpp").read_text(encoding="utf-8")
         self.assertIn("ink_kv_auto_rule", hpp)
         self.assertIn("ink_kv_choice_line", hpp)

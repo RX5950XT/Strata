@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import strata_mcp  # noqa: E402
 from strata_control import progress_words as W  # noqa: E402
+from sparse_file import sparse_file  # noqa: E402
 
 HEAD = ["Strata - Qwen3.8-Flash-Next on a normal PC", "=== Step 1: checking your PC ===", "  [ok] GPU: NVIDIA GeForce RTX 5070",
         "=== Step 2: your choices ===", "  [ok] size: Gyro-S", "=== Step 3: Python packages ===", "  [ok] numpy ...",
@@ -153,9 +154,7 @@ class CombinedFigure(unittest.TestCase):
             files = [{"path": str(folder / "m-00001-of-00002.gguf"), "bytes": 1_000_000_000, "role": "model"}]
             prog_ = {"step": "5/7: downloading X", "download": {"file": "m-00001-of-00002.gguf", "done_gb": 0.5, "total_gb": 1.0, "percent": 50}}
             # the .part says 1000 bytes here; make it say 1 GB without writing it
-            import os
-            with open(part, "r+b") as f:
-                f.truncate(1_000_000_000)
+            sparse_file(part, 1_000_000_000)
             out = strata_mcp.files_progress(prog_, {"total_gb": 1.0}, files)
             self.assertAlmostEqual(out["download"]["done_gb"], 0.5, places=2)
             self.assertEqual(out["download"]["percent"], 50)
@@ -174,8 +173,7 @@ class CombinedFigure(unittest.TestCase):
         model = folder / "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
         reader = folder / "mmproj-F16.gguf"
         for path, size in ((model, 22_853_663_008), (reader if reader_done else reader.with_name(reader.name + ".part"), 899_283_584)):
-            with open(path, "wb") as f:
-                f.truncate(size)
+            sparse_file(path, size)
         return [{"path": str(model), "bytes": 22_853_663_008, "role": "model"},
                 {"path": str(reader), "bytes": 899_283_584, "role": "vision"}]
 

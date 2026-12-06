@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(HERE.parent))   # strata_control, as pytest's rootdir gives it, also when the file is run directly (#4906)
 import strata_mcp as M  # noqa: E402
+from sparse_file import sparse_file  # noqa: E402
 
 FAKE_SETUP = r'''
 import json, sys, time
@@ -1395,10 +1396,7 @@ class LocalFilesOnDiskTest(unittest.TestCase):
     @staticmethod
     def _sparse_file(path: Path, size: int) -> None:
         path.write_bytes(b"")
-        if M.WIN:
-            subprocess.run(["fsutil", "sparse", "setflag", str(path)], capture_output=True)
-        with open(path, "r+b") as f:
-            f.truncate(size)
+        sparse_file(path, size)
 
     def test_sqv2_20_recognized_without_run_config(self):
         from strata_control import inkling_family

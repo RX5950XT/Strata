@@ -28,6 +28,7 @@ sys.path.insert(1, str(HERE.parent))
 import setup  # noqa: E402
 import strata_mcp as M  # noqa: E402
 from strata_control import qwen4_family, qwen4_fit  # noqa: E402
+from sparse_file import sparse_file  # noqa: E402
 ALL_READY = {k: True for k in qwen4_family.LOOP_READY}          # the table with every (source, backend) supported: the behaviour of Loop on
 STRATA_READY = {k: True for k in qwen4_family.STRATA_BUILD_FLAG_READY}          # the strata-q4-lite flag table with every flag ready
 
@@ -574,8 +575,7 @@ class GgufBuild(unittest.TestCase):
                     patches["qwen4_metal_tool"] = lambda key, what: fake_root / "tools" / (qwen4_family.METAL_TOOLS[key].rsplit("/", 1)[-1])
                     if mtp_here:
                         mtp_file.parent.mkdir(parents=True, exist_ok=True)
-                        with open(mtp_file, "wb") as fh:
-                            fh.truncate(qwen4_family.size_of(qwen4_family.MTP_FILE))          # sparse: the pinned size, no data
+                        sparse_file(mtp_file, qwen4_family.size_of(qwen4_family.MTP_FILE))          # sparse: the pinned size, no data
             unpinned = pins or {r: (v[0], None, None) for r, v in qwen4_family.gguf_files(model).items()}      # the fixtures are a few bytes: the real pins would refuse them
             _kind = qwen4_family.gguf_ple_kind(model)                                                          # the PLE shard of the quant: pinned in GGUF_PLE_SHARDS, so the fixture unpins it there too
             ple_row = {_kind: qwen4_family.GGUF_PLE_SHARDS[_kind][:1] + (None, None) + qwen4_family.GGUF_PLE_SHARDS[_kind][3:]}

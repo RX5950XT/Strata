@@ -462,7 +462,7 @@ class VisionLifetime(unittest.TestCase):
                 return {"settings": {}, "report": {}}
 
             server = type("Server", (), {"StrataEngine": engine, "Vision": Encoder,
-                "child_env": lambda c: env, "vision_env": lambda c, e: vision_env,
+                "child_env": lambda c, *a, **k: env, "vision_env": lambda c, e: vision_env,
                 "engine_args": lambda c, exe=None: c["args"]})
             tokenizer = type("ST", (), {"Tokenizer": lambda *a: type("T", (), {"encode": lambda s, t, **k: [0]})()})
             with mock.patch.dict(sys.modules, {"serve.server": server, "strata_tokenizer": tokenizer}), \

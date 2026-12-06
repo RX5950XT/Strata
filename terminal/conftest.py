@@ -61,6 +61,13 @@ if os.name == "nt" and os.environ.get("PSModulePath"):
     _keep = [p for p in os.environ["PSModulePath"].split(os.pathsep)
              if p and not ("\\powershell\\" in p.lower().replace("/", "\\") and "\\windowspowershell\\" not in p.lower().replace("/", "\\"))]
     os.environ["PSModulePath"] = os.pathsep.join(_keep)
+# Windows: the stand-in engines are "MZ-not-a-real-engine..." files. Started on a desktop session, Windows takes one for a 16-bit program and opens a modal
+# "Unsupported 16-Bit Application" box that waits for a click: CreateProcess does not return, and py-tests sat idle at 42 % for 30 minutes (2026-12-07,
+# test_launch_engine_check_per_key reading the engine's --help). GitHub's runners have no desktop, so the box never showed there. With the system's error
+# boxes off for this process (and so for its children) the start fails at once (WinError 216), as on a runner.
+if os.name == "nt":
+    import ctypes
+    ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)   # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX
 # The tests run where GitHub's runners do: no NVIDIA card the code can read. On a box with one (p1004's P100, Boston's A6000s, l620) the
 # real nvidia-smi answered and every check that reads the card (engine choice, a stub engine's own start, setup) judged the stand-in
 # packages against it: sm_60 has no code in them, so 64 update tests failed on p1004. A `nvidia-smi` that answers nothing and fails

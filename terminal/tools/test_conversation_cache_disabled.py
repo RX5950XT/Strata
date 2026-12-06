@@ -81,7 +81,7 @@ class DisabledCacheGateTest(unittest.TestCase):
     def test_optimized_python_still_rejects(self):
         code = ('from tools.test_conversation_cache_disabled import fixture, verify; '
                 'r=fixture(); r["arms"][1]["records"][0]["ids"]=[5]; verify(r)')
-        p = subprocess.run([sys.executable, '-O', '-c', code], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, '-O', '-c', code], capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
         self.assertNotEqual(p.returncode, 0)
         self.assertIn('output differs', p.stderr)
 
@@ -97,7 +97,7 @@ class DisabledCacheGateTest(unittest.TestCase):
             out = Path(tmp) / 'absent'
             p = subprocess.run([sys.executable, 'tools/conversation_cache_disabled.py', '--config', '/absent',
                                 '--upstream', '/absent', '--candidate', '/absent', '--output', str(out)],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertFalse(out.exists())
 

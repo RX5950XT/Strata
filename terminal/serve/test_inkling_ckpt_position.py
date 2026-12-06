@@ -71,6 +71,7 @@ class CkptPosition(unittest.TestCase):
 def slot_prefix(held, prompt_of_slot, new_prompt, tail):
     """serve's StrataEngine._slot_prefix for an Inkling engine, on a stand-in with the one slot's state."""
     eng = types.SimpleNamespace(slot_held=[list(held)], slot_prompt=[list(prompt_of_slot)], inkling_engine=True, tail_role_token=tail)
+    eng._slot_agree = lambda b, p, agreed: server.StrataEngine._slot_agree(eng, b, p, agreed)
     return server.StrataEngine._slot_prefix(eng, 0, list(new_prompt), {})
 
 

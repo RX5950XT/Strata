@@ -140,7 +140,9 @@ def drive_setup(world: World) -> dict:
     lib = ProbeLib(setup, world)
     # not a hybrid CPU (setup adds --pool-workers on one: Boston's 8 P + 16 E cores changed 12 goldens): the class decides, not the host
     with world.patched(), mock.patch.object(os, "cpu_count", lambda: 16), mock.patch.object(setup, "cpu_cores", lambda: None), \
-            mock.patch.object(setup, "WIN", lib.WIN),             mock.patch.object(setup, "EXE", lib.EXE), mock.patch.object(setup, "VEXE", lib.VEXE):     # setup's own helpers read these globals: the class decides, not the host
+            mock.patch.object(setup, "WIN", lib.WIN),             mock.patch.object(setup, "EXE", lib.EXE), mock.patch.object(setup, "VEXE", lib.VEXE), \
+            mock.patch.object(setup, "CONFIGS", setup.home()):     # setup's own helpers read these globals: the class decides, not the host;
+        # fork: this checkout's configs/ next to PANEL.bat (configs_dir) is the owner's PC, not the simulated one: the configs sit in the install folder as upstream
         cfg, summary = _qwen(setup, world, lib, notes)
         eng = engine_start(world, dict(cfg))
     return {"entry": "setup", "command": command, "inputs": summary, "config_file": cfg, "engine": eng,

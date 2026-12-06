@@ -12,6 +12,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(HERE.parent))
 import setup  # noqa: E402
 import strata_mcp as M  # noqa: E402
+from sparse_file import sparse_file  # noqa: E402
 from strata_control import qwen4_family as F, qwen4_fit  # noqa: E402
 
 FAMILY = "qwen4-35b-a3b"
@@ -44,15 +45,13 @@ class TierParts(unittest.TestCase):
             self.assertEqual(prog["download"]["done_gb"], 0.0)
             # a whole first file, the rest waiting: the figure is the share of the TOTAL and never 100
             first = files[0]
-            with open(first["path"], "wb") as fh:
-                fh.truncate(first["bytes"])
+            sparse_file(first["path"], first["bytes"])
             prog = M.files_progress({}, dict(job), files)
             self.assertLess(prog["download"]["percent"], 100)
             self.assertLessEqual(prog["download"]["done_gb"], prog["download"]["total_gb"])
             self.assertGreater(prog["download"]["total_gb"] - prog["download"]["done_gb"], 20)        # the PLE table (21.8 GB) is still to come
             for f in files:                                                                  # every file whole
-                with open(f["path"], "wb") as fh:
-                    fh.truncate(f["bytes"])
+                sparse_file(f["path"], f["bytes"])
             prog = M.files_progress({}, dict(job), files)
             self.assertEqual(prog["download"]["percent"], 100)
             self.assertTrue(all(p["state"] == "done" for p in prog["parts"]))

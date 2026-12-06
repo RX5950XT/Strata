@@ -8524,9 +8524,12 @@ CONFIGS = None                                 # a test may point it at a folder
 def configs_dir() -> Path:
     """strata-<model>.json (the installed models) and their engine logs.  Read from ROOT at call time, so a test that
     points ROOT at a temporary folder never writes the real configs.  fork: this checkout keeps configs/ at the repo
-    root (next to PANEL.bat), where the control panel reads them, while setup itself runs from terminal/."""
+    root (next to PANEL.bat), where the control panel reads them, while setup itself runs from terminal/.  An installed
+    Control (STRATA_CONTROL_INSTALL=1) keeps them in its install folder, as upstream does, never in this checkout."""
     if CONFIGS:
         return CONFIGS
+    if CONTROL:
+        return home()
     if ROOT.name == "terminal" and (ROOT.parent / "PANEL.bat").is_file():
         return ROOT.parent / "configs"
     return ROOT / "configs"

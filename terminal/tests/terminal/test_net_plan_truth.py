@@ -10,6 +10,7 @@ Nothing is started, probed or downloaded."""
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,9 @@ from strata_cli.launch.catalog import Catalog
 from strata_cli.launch.runner import Runner
 from tests.terminal.launch_support import HW_12, Home, catalog, not_intel
 from tests.terminal.test_own_files import IQ3XXS, gguf_bytes
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from sparse_file import sparse_file  # noqa: E402
 
 PINNED = "mmproj-Qwen3.8-Flash-Next-BF16.gguf"
 PINNED_SIZE = 907543008
@@ -105,8 +109,7 @@ class PlanUsesTheGivenDataDir(Base):
 class PictureReaderBySetupsRule(Base):
     def sparse(self, path: Path, size: int) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "wb") as f:
-            f.truncate(size)
+        sparse_file(path, size)
         return path
 
     def test_reader_present_follows_setup(self):

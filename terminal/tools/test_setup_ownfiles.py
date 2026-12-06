@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 import setup  # noqa: E402
+from sparse_file import sparse_file  # noqa: E402
 
 
 def run(fn, *args, **kw):
@@ -91,8 +92,7 @@ class CheckingShowsItsProgress(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "big-00001-of-00002.gguf"
             size = (1 << 30) + 4096
-            with open(f, "wb") as g:
-                g.truncate(size)
+            sparse_file(f, size)
             sha = hashlib.sha256()
             with open(f, "rb") as g:
                 for block in iter(lambda: g.read(16 << 20), b""):
