@@ -558,7 +558,7 @@ struct Q4Df2::Impl {
     // config
     int H = 2048, L = 5, NH = 16, NKV = 2, HD = 128, I = 6144, win = 2048, group = 16, ks = 2, mask = 0, rank = 256, topk = 16, vocab = 0, G = 128;
     float theta = 1e7f, eps = 1e-6f;
-    bool causal = false;
+    bool causal = true;   // the pack's config says is_causal; measured 2.95 vs 2.89 tokens a round over four prompts (Compact).  STRATA_DF2_CAUSAL=0: block-bidirectional
     std::vector<int> taps;
     // weights
     Q8M fc, hp;

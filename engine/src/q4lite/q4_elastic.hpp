@@ -85,6 +85,8 @@ public:
     uint64_t promoted_chunks() const { return promoted_; }
     ElasticPeerView peer_view() const;
     bool set_peer_mask(const std::vector<uint8_t>& mask, std::string& err);
+    // the RAM-tier experts the peer GPU computes (mode 1: all of them, 2: every other one, 0: none); kept in step at every publish
+    bool set_peer_host(PeerExperts* peer, int mode, std::string& err);
     std::string report() const;
 
 private:

@@ -6588,6 +6588,64 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_DF2_MEASURE",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/q4lite/q4_mtp.cu",
+     "line": 1046,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "on",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "",
+   "owner": "q4lite",
+   "note": "strata-q4-lite DFlash2: time each verify window size in this decode and use those times to pick the window (with STRATA_DF2_MEASURE_MIN). 0: the fixed cost model 12 + 2.6 N ms only.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_DF2_MEASURE_MIN",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/q4lite/q4_mtp.cu",
+     "line": 1049,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "float",
+   "default_state": null,
+   "code_default": "1.6",
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [
+    "docs/DUAL-GPU.md:283"
+   ],
+   "status": "",
+   "owner": "q4lite",
+   "note": "strata-q4-lite DFlash2: the measured window times are used only when they are at least this many times the cost model (default 1.6). Balanced at 128K (experts in RAM): 31 -> 53 tok/s; Compact, where the times are near the model: always using them was 115 -> 98 tok/s on short prompts, so they are ignored there.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_DF2_MM",
    "backends": [
     "metal"
@@ -58223,6 +58281,36 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_Q4_PEER_HOST",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/q4lite/q4_main.cpp",
+     "line": 505,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [
+    "docs/DUAL-GPU.md:275"
+   ],
+   "status": "",
+   "owner": "q4lite",
+   "note": "strata-q4-lite --expert-gpu: 1 (default) the second GPU reads the experts that live in pinned RAM over its own PCIe link and computes them; 0 the primary GPU does; 2 each reads every other one. Balanced, 5060 Ti + 3060 Ti, 128K: plain decode 49.2 -> 61.3, DFlash2 35.3 -> 62.6 tok/s; mode 2 was slower than 0.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_Q4_PF_GDN_TC",
    "backends": [
     "cuda-hip",
@@ -58826,6 +58914,36 @@
    "status": "rollback",
    "owner": "L32-SYCL",
    "note": "Intel Arc (SYCL), Battlemage only: a 1-pass block-FP16 Xe2 XMX GEMM for the packed trunk matrices when a batch has N >= 16 rows (prompt reading). STRATA_Q4_TRUNK_1PASS=0 goes back to the per-token dp4a GEMV path (slower prefill, same results within the band).",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_Q4_WIN_NT",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/q4lite/q4_model.hpp",
+     "line": 80,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": "1",
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [
+    "docs/DUAL-GPU.md:281"
+   ],
+   "status": "",
+   "owner": "q4lite",
+   "note": "strata-q4-lite verify windows of 2..8 tokens: the dense S8 projections read several rows per warp for all tokens of the window (k_s8_nt), bit-identical to the one-row kernel. 1 (default) on, 0 off, 2 also the file-form matrices the s8f path skips. About -1.2 ms per 4-token window on Compact.",
    "retire_after": "",
    "retired_in": ""
   },

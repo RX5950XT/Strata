@@ -146,6 +146,9 @@ struct PeerExperts::Impl {
     uint8_t* pool = nullptr;
     ExpertDesc* d_experts = nullptr;
     const uint8_t** d_slab_ptrs = nullptr;
+    std::vector<const uint8_t*> slabs;               // host copy of the dev1 table: the dev1 pool entries, plus the RAM-tier experts set_host_table hands over
+    std::vector<const uint8_t*> pool_slabs;          // the dev1 pool entries only
+    int n_host = 0;                                  // RAM-tier experts in the table now
     float *d_xr = nullptr, *d_rw = nullptr, *d_gu = nullptr, *d_act = nullptr, *d_ye = nullptr, *d_y = nullptr;
     int *d_ridx = nullptr, *d_ctr = nullptr, *d_done_ctr = nullptr;
     gpu::GroupWork gw;
@@ -370,9 +373,10 @@ bool PeerExperts::init(int dev0, int dev1, const GpuModel& model, const ElasticP
         i = j;
     }
 
-    std::vector<const uint8_t*> slabs(n, nullptr);
-    for (uint32_t k : picked) slabs[k] = P.pool + p_off[k];
-    e = cudaMemcpy(P.d_slab_ptrs, slabs.data(), n * sizeof(void*), cudaMemcpyHostToDevice);
+    P.pool_slabs.assign(n, nullptr);
+    for (uint32_t k : picked) P.pool_slabs[k] = P.pool + p_off[k];
+    P.slabs = P.pool_slabs;
+    e = cudaMemcpy(P.d_slab_ptrs, P.slabs.data(), n * sizeof(void*), cudaMemcpyHostToDevice);
     if (e != cudaSuccess) { err = cu_err(e, "dev1 slab table upload"); release(); return false; }
     cudaDeviceSynchronize();
     cudaSetDevice(dev0);
@@ -380,6 +384,24 @@ bool PeerExperts::init(int dev0, int dev1, const GpuModel& model, const ElasticP
     P.count = static_cast<int>(picked.size());
     P.pool_bytes = bytes;
     P.active = true;
+    return true;
+}
+
+bool PeerExperts::set_host_table(const std::vector<const uint8_t*>& host_ptrs, std::string& err) {
+    Impl& P = *p_;
+    if (!P.active || host_ptrs.size() != P.pool_slabs.size()) return true;
+    std::vector<const uint8_t*> next = P.pool_slabs;
+    int nh = 0;
+    for (size_t k = 0; k < next.size(); ++k)
+        if (host_ptrs[k] && !next[k]) { next[k] = host_ptrs[k]; ++nh; }
+    if (next == P.slabs) return true;
+    cudaSetDevice(P.dev1);
+    cudaError_t e = cudaStreamSynchronize(P.s1);   // the previous peer pass has finished (the primary GPU rang every layer of it already)
+    if (e == cudaSuccess) e = cudaMemcpy(P.d_slab_ptrs, next.data(), next.size() * sizeof(void*), cudaMemcpyHostToDevice);
+    cudaSetDevice(P.dev0);
+    if (e != cudaSuccess) { err = cu_err(e, "dev1 slab table update"); return false; }
+    P.slabs.swap(next);
+    P.n_host = nh;
     return true;
 }
 
@@ -486,8 +508,8 @@ void PeerExperts::join_and_add(int il, int N, float* d0_y, cudaStream_t s0) {
 std::string PeerExperts::report() const {
     if (!p_ || !p_->active) return "peer GPU: inactive";
     char b[256];
-    std::snprintf(b, sizeof b, "peer GPU %d: %d experts in VRAM (%.2f GiB / %.2f GiB card), tc=%d, doorbell=%d",
-                  p_->dev1, p_->count, p_->pool_bytes / 1073741824.0, p_->total_vram / 1073741824.0, p_->tc ? 1 : 0, p_->doorbell_allowed ? 1 : 0);
+    std::snprintf(b, sizeof b, "peer GPU %d: %d experts in VRAM (%.2f GiB / %.2f GiB card), %d RAM-tier experts read over its own link, tc=%d, doorbell=%d",
+                  p_->dev1, p_->count, p_->pool_bytes / 1073741824.0, p_->total_vram / 1073741824.0, p_->n_host, p_->tc ? 1 : 0, p_->doorbell_allowed ? 1 : 0);
     return b;
 }
 

@@ -500,6 +500,10 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "strata-q4-lite: warning: %s (continuing on single GPU)\n", err.c_str());
                 } else if (peer_experts.active()) {
                     if (!el_experts.set_peer_mask(pmask, err)) { std::fprintf(stderr, "peer mask: %s\n", err.c_str()); return 1; }
+                    int peer_host = 1;   // STRATA_Q4_PEER_HOST: 1 (default) the peer GPU reads the RAM-tier experts over its own link, 0 the primary GPU does, 2 each reads every other one
+                                         // (Balanced, 5060 Ti + 3060 Ti, 128K: plain decode 49.2 -> 61.3 tok/s, DFlash2 35.3 -> 62.6, prefill 105 -> 92 s; mode 2 was slower than 0)
+                    if (const char* ph = std::getenv("STRATA_Q4_PEER_HOST")) peer_host = std::clamp(std::atoi(ph), 0, 2);
+                    if (!el_experts.set_peer_host(&peer_experts, peer_host, err)) { std::fprintf(stderr, "peer RAM tier: %s\n", err.c_str()); return 1; }
                     model.peer = &peer_experts;
                     std::printf("%s\n", peer_experts.report().c_str());
                 }

@@ -1041,10 +1041,18 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
     static const float t_base = [] { const char* e = std::getenv("STRATA_DF2_TBASE"); return e ? static_cast<float>(std::atof(e)) : 12.0f; }();
     static const float t_step = [] { const char* e = std::getenv("STRATA_DF2_TSTEP"); return e ? static_cast<float>(std::atof(e)) : 2.6f; }();
     static const float conf_cal = [] { const char* e = std::getenv("STRATA_DF2_CAL"); return e ? static_cast<float>(std::atof(e)) : 0.90f; }();
+    // STRATA_DF2_MEASURE=0: the fixed cost model only.  Otherwise the round times measured in this decode replace it (the model's ratios keep the sizes not tried
+    // yet in scale): a long context or a second GPU moves the costs away from the 12 + 2.6 N ms the model was fitted on.
+    static const bool measured = [] { const char* e = std::getenv("STRATA_DF2_MEASURE"); return !(e && e[0] == '0'); }();
+    // the measured times are used only once they are this far above the model (experts read from RAM at a long context: Balanced 128K 31 -> 53 tok/s);
+    // near the model they are noise that shrinks the windows (Compact: 115 -> 98 tok/s on short prompts, 94 -> 79 at 128K when they were always used)
+    static const float meas_min = [] { const char* e = std::getenv("STRATA_DF2_MEASURE_MIN"); return e ? static_cast<float>(std::atof(e)) : 1.6f; }();
     int win[16], am[16], keep_h = 0;
     std::vector<float> win_lg, copy;
     std::vector<int> scratch, hist;
     if (sampled) win_lg.resize(static_cast<size_t>(Q4Df2::kRows) * V);
+    std::fill(std::begin(df2_ms_), std::end(df2_ms_), 0.0f);   // each decode measures its own costs (the context length moves them)
+    std::fill(std::begin(df2_seen_), std::end(df2_seen_), 0);
     Dist dist;
     cudaStream_t es = eng_.stream();
     while (made < limit) {
@@ -1063,11 +1071,21 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
                 cum *= p;
                 ek[n] = ek[n - 1] + cum;
             }
+            float scale = 1.0f;   // measured / modelled, over the sizes measured so far
+            if (measured) {
+                float sm = 0.0f, sp = 0.0f;
+                for (int c : kCands)
+                    if (df2_ms_[c] > 0.0f) { sm += df2_ms_[c]; sp += t_base + t_step * static_cast<float>(c); }
+                if (sp > 0.0f) scale = sm / sp;
+            }
+            const bool use_ms = measured && scale >= meas_min;
+            if (!use_ms) scale = 1.0f;
             float best_rate = -1.0f;
             int best_n = std::min(4, N_avail);
             for (int c : kCands) {
                 if (c > N_avail || !eng_.window_ok(c)) continue;
-                const float rate = ek[c] / (t_base + t_step * static_cast<float>(c));
+                const float cost = use_ms && df2_ms_[c] > 0.0f ? df2_ms_[c] : scale * (t_base + t_step * static_cast<float>(c));
+                const float rate = ek[c] / cost;
                 if (rate > best_rate) { best_rate = rate; best_n = c; }
             }
             N = best_n;
@@ -1117,6 +1135,11 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
         if (!df2_->context(eng_.taps_dev(), keep, p0, err)) return false;
         if (!df2_->draft(next_tok, p0 + keep, max_w - 1, dr_, dconf_, err)) return false;
         mtp_pos_ = eng_.pos();
+        if (measured && dyn_w && df2_seen_[N]++ > 0) {   // a sample far off the estimate (a graph capture, a swap of experts, the host busy) is dropped
+            const float ms = static_cast<float>(std::chrono::duration<double, std::milli>(clk::now() - t0).count());
+            if (df2_ms_[N] <= 0.0f) df2_ms_[N] = ms < 2.5f * (t_base + t_step * static_cast<float>(N)) * 2.0f ? ms : 0.0f;
+            else if (ms < 2.5f * df2_ms_[N]) df2_ms_[N] = 0.85f * df2_ms_[N] + 0.15f * ms;
+        }
         if (st) {
             ++st->rounds;
             st->verify_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();

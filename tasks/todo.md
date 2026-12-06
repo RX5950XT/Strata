@@ -4,8 +4,10 @@
 - [x] Balanced 短 prompt：單卡 解碼 10.1／DFlash2 9.9 → 雙卡 74.6–80.5／94.1 tok/s（輸出相同）；4K 讀 prompt 15.8 s → 2.6 s。DFlash2 掃描：內建動態視窗最好，兩個量化都用預設。
 - [x] 64K/128K/200K 矩陣與看圖端到端（兩個量化都答對）數字在 docs/DUAL-GPU.md。Balanced 長文：KV 擠掉主卡專家、3060 Ti 已滿，200K 解碼 38.4、DFlash2 30.0（變慢）。
 - [x] 設定 `configs/strata-qwen4-35b-a3b-balanced-abliterated.json`：`expert_gpu`＋`--expert-gpu 1`＋DFlash2 開。修兩個既有測試失敗（`LOCAL_ENGINE_VERSION` 跨測試殘留、CONFIG_KEYS 少 DF2）；Qwen4／q4 相關 505 項過。
-- [ ] 下一步：改善 Balanced（長文專家擠到 RAM、雙卡讀 prompt 1,316→973 tok/s、DFlash2 在長文變慢）。
-- [ ] 既有：投機與不投機在 128K/200K 第 58–254 個 token 分岔（MTP 也有）。HIP／SYCL／Metal 沒編。
+- [x] Balanced 長文：被擠到系統記憶體的專家改由 3060 Ti 自己讀（`STRATA_Q4_PEER_HOST=1`），200K 解碼 38.4→51.5、DFlash2 30.0→55.2。
+- [x] DFlash2 提速：驗證用多列 GEMV（`k_s8_nt`，逐位元相同）、草稿 causal、實測成本超過預估 1.6 倍才採用；Compact 四題 114.6→125.7、程式 152 tok/s。試過沒效已拿掉：專家分組、專家 int8 輸入、思考模式。新版已裝到 engine-local（舊版 `strata-q4-lite-pre-df2fast.exe`），12/06 晚上矩陣在 docs/DUAL-GPU.md。
+- [ ] 還能做：「驗證→草稿」整段留在 GPU（每輪省約 3 ms 的 WDDM 空等）；猜中率低是去拒答版和草稿模型不合，要重新訓練草稿。Compact 200K DFlash2 ×0.97。
+- [ ] 既有：投機與不投機在長文會分岔（MTP 也有）。HIP／SYCL／Metal 沒編。
 
 # q4-lite 移植 DFlash2（12/06，分支 `feat/q4lite-dflash2`，已完成並部署）
 

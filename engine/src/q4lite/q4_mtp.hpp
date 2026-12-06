@@ -142,6 +142,8 @@ private:
     int dr_[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     float dconf_[8] = {1, 1, 1, 1, 1, 1, 1, 1};   // the draft head's top-1 probability of each draft of the next window
     int mtp_pos_ = 0;
+    float df2_ms_[17] = {};   // DFlash2: the measured time of a round (verify + draft) per window size, an EMA; 0 = not measured yet
+    int df2_seen_[17] = {};   // rounds seen per window size (the first one, which may capture the window's graph, is not measured)
     LookupCfg lk_;
     std::unique_ptr<HostDrafter> hd_;
 };

@@ -44,6 +44,11 @@ public:
     void join_and_add(int il, int N, float* d0_y, cudaStream_t s0) override;
     std::string report() const override;
 
+    // RAM-tier experts this GPU computes too (STRATA_Q4_PEER_HOST): host_ptrs[k] is the pinned host address of expert k when
+    // this GPU reads it over its own PCIe link (the primary GPU's table holds nullptr for it), else nullptr.  Called from the
+    // elastic tier's publish(), between two forward() calls.
+    bool set_host_table(const std::vector<const uint8_t*>& host_ptrs, std::string& err);
+
 private:
     struct Impl;
     Impl* p_ = nullptr;

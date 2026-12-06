@@ -76,7 +76,13 @@ inline bool d_s8f_on() { static const bool on = [] { const char* e = std::getenv
 inline bool g_win_gemv = false;   // set by the engine while it builds / runs a verify window (STRATA_Q4_D_WIN=0 keeps Ling's generic GEMV for windows of 5..16)
 inline int d_gemv_nmax() { static const int on = [] { const char* e = std::getenv("STRATA_Q4_D_WIN"); return e && e[0] == '0' ? 0 : (e && e[0] == '1' ? 2 : 1); }(); return (on == 2 || (on == 1 && g_win_gemv)) ? 16 : 4; }
 inline bool d_s6f_on() { static const bool on = [] { const char* e = std::getenv("STRATA_Q4_D_S6F"); return !(e && e[0] == '0'); }(); return on; }
+// STRATA_Q4_WIN_NT (default 1, 0 off; 2 also takes the S8F-skipped matrices): windows of 2..8 tokens run the row-blocked S8 kernel (q4_gemv.cu gemv_s8_win, bit-identical)
+inline int d_win_nt() { static const int v = [] { const char* e = std::getenv("STRATA_Q4_WIN_NT"); return e ? std::atoi(e) : 1; }(); return v; }
 inline void gemv_dense(const DevMat& m, const float* x, int N, float* out, int out_stride, cudaStream_t s) {
+    if (N >= 2 && N <= 8 && N <= d_gemv_nmax() && d_win_nt() > 0) {
+        if (m.qp && m.ep && gpu::gemv_s8_win(m.qp, m.ep, m.rows, m.cols, x, N, out, out_stride, s)) return;
+        if (!(m.qp && m.ep) && m.code == 8 && m.p && (m.cols & 255) == 0 && (d_win_nt() == 2 || !s8f_skip().count(m.p)) && gpu::gemv_s8f_win(m.p, m.rows, m.cols, x, N, out, out_stride, s)) return;
+    }
     if (N <= d_gemv_nmax() && m.qp && m.ep) gpu::gemv_s8_split(m.qp, m.ep, m.rows, m.cols, x, N, out, out_stride, s);
     else if (d_s8f_on() && N <= d_gemv_nmax() && m.code == 8 && m.p && (m.cols & 255) == 0 && !(N <= 4 && s8f_skip().count(m.p))) gpu::gemv_s8f(m.p, m.rows, m.cols, x, N, out, out_stride, s);
     else if (d_s6f_on() && N >= 2 && N <= d_gemv_nmax() && m.code == 6 && m.p && (m.cols & 255) == 0) gpu::gemv_s6f(m.p, m.rows, m.cols, x, N, out, out_stride, s);

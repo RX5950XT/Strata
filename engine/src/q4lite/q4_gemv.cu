@@ -565,6 +565,43 @@ void gemv_s8f(const uint8_t* W, int rows, int K, const float* x, int N, float* o
     }
 }
 
+// Windows of 2..8 tokens: the row-blocked k_s8_nt (RB rows per warp share the activation loads; the arithmetic of every (row, token) is that of k_s8_split / k_s8f_split, so the
+// results are bit-identical).  RB per N and form from a microbenchmark on an RTX 5060 Ti (packed: 2 at N = 2, 4 at 3-4 and 7-8, 8 at 5-6; file form: 2, except 1 for the 248K-row head
+// at N <= 3); matrices of fewer than 64 rows keep one row per warp (a handful of blocks otherwise).  Head 8192 x 2048 packed at N = 4: 60.3 -> 30.2 us; file form 67.6 -> 41.8 us.
+template <int NT, int RB, bool FILE>
+void launch_nt(const void* W, const float* ep, int rows, int K, const float* x, float* out, int out_stride, cudaStream_t s) {
+    const int nsb = K >> 8;
+    if (nsb >= 16) k_s8_nt<4, NT, RB, FILE><<<(rows + RB - 1) / RB, 128, 0, s>>>(W, ep, rows, K, x, out, out_stride, NT);
+    else if (nsb >= 4) k_s8_nt<2, NT, RB, FILE><<<(rows + 2 * RB - 1) / (2 * RB), 128, 0, s>>>(W, ep, rows, K, x, out, out_stride, NT);
+    else k_s8_nt<1, NT, RB, FILE><<<(rows + 4 * RB - 1) / (4 * RB), 128, 0, s>>>(W, ep, rows, K, x, out, out_stride, NT);
+}
+template <int NT, bool FILE>
+void win_nt(const void* W, const float* ep, int rows, int K, const float* x, float* out, int out_stride, cudaStream_t s) {
+    if (rows < 64 || (FILE && NT <= 3 && rows >= 65536)) { launch_nt<NT, 1, FILE>(W, ep, rows, K, x, out, out_stride, s); return; }
+    constexpr int RB = FILE ? 2 : (NT == 2 ? 2 : (NT == 5 || NT == 6) ? 8 : 4);
+    launch_nt<NT, RB, FILE>(W, ep, rows, K, x, out, out_stride, s);
+}
+template <bool FILE>
+bool win_dispatch(const void* W, const float* ep, int rows, int K, const float* x, int N, float* out, int out_stride, cudaStream_t s) {
+    switch (N) {
+        case 2: win_nt<2, FILE>(W, ep, rows, K, x, out, out_stride, s); return true;
+        case 3: win_nt<3, FILE>(W, ep, rows, K, x, out, out_stride, s); return true;
+        case 4: win_nt<4, FILE>(W, ep, rows, K, x, out, out_stride, s); return true;
+        case 5: win_nt<5, FILE>(W, ep, rows, K, x, out, out_stride, s); return true;
+        case 6: win_nt<6, FILE>(W, ep, rows, K, x, out, out_stride, s); return true;
+        case 7: win_nt<7, FILE>(W, ep, rows, K, x, out, out_stride, s); return true;
+        case 8: win_nt<8, FILE>(W, ep, rows, K, x, out, out_stride, s); return true;
+        default: return false;
+    }
+}
+
+bool gemv_s8_win(const int8_t* q, const float* ep, int rows, int K, const float* x, int N, float* out, int out_stride, cudaStream_t s) {
+    return win_dispatch<false>(q, ep, rows, K, x, N, out, out_stride, s);
+}
+bool gemv_s8f_win(const uint8_t* W, int rows, int K, const float* x, int N, float* out, int out_stride, cudaStream_t s) {
+    return win_dispatch<true>(W, nullptr, rows, K, x, N, out, out_stride, s);
+}
+
 void gemv_s8_split(const int8_t* q, const float* ep, int rows, int K, const float* x, int N, float* out, int out_stride, cudaStream_t s) {
     switch (N) {
         case 1: launch<1>(q, ep, rows, K, x, out, out_stride, N, s); break;
