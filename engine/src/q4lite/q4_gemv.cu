@@ -273,7 +273,201 @@ void launch(const int8_t* q, const float* ep, int rows, int K, const float* x, f
     }
 }
 
+// Multi-token GEMV over file-form S6_K matrices (198-byte superblocks: fp16 D, 4 u8 scales, 128 B low nibbles, 64 B high 2-bit pairs).
+// RB rows per warp share activation loads; weights are decoded to float once per superblock and reused across all NT tokens.
+template <int NT, int RB>
+__global__ void __launch_bounds__(128) k_s6_nt(const uint8_t* __restrict__ W, int rows, int K, const float* __restrict__ x, float* __restrict__ out, int out_stride) {
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    const int row0 = (blockIdx.x * 4 + warp) * RB;
+    if (row0 >= rows) return;
+    const int nsb = K >> 8;
+    const int g = lane >> 3, idx0 = lane * 8;
+    float acc[RB][NT];
+#pragma unroll
+    for (int r = 0; r < RB; ++r)
+#pragma unroll
+        for (int t = 0; t < NT; ++t) acc[r][t] = 0.0f;
+    for (int sb = 0; sb < nsb; ++sb) {
+        float eff[RB];
+        float qw[RB][8];
+#pragma unroll
+        for (int r = 0; r < RB; ++r) {
+            const int rr = min(row0 + r, rows - 1);
+            const uint8_t* sbp = W + (static_cast<size_t>(rr) * nsb + sb) * 198;
+            const float Dh = __half2float(__ushort_as_half(*reinterpret_cast<const unsigned short*>(sbp)));
+            eff[r] = Dh * (static_cast<float>(sbp[2 + g]) / 255.0f);
+            const uint8_t* pl = sbp + 6;
+            const uint16_t* lop = reinterpret_cast<const uint16_t*>(pl + lane * 4);
+            const uint32_t u0 = lop[0], u1 = lop[1];
+            const uint32_t b0 = u0 & 0xFFu, b1 = u0 >> 8, b2 = u1 & 0xFFu, b3 = u1 >> 8;
+            const uint32_t hu = *reinterpret_cast<const uint16_t*>(pl + 128 + lane * 2);
+            const uint32_t h0 = hu & 0xFFu, h1 = hu >> 8;
+            const uint32_t q0 = (b0 & 0xFu) | ((h0 & 3u) << 4);
+            const uint32_t q1 = (b0 >> 4) | (((h0 >> 2) & 3u) << 4);
+            const uint32_t q2 = (b1 & 0xFu) | (((h0 >> 4) & 3u) << 4);
+            const uint32_t q3 = (b1 >> 4) | (((h0 >> 6) & 3u) << 4);
+            const uint32_t q4 = (b2 & 0xFu) | ((h1 & 3u) << 4);
+            const uint32_t q5 = (b2 >> 4) | (((h1 >> 2) & 3u) << 4);
+            const uint32_t q6 = (b3 & 0xFu) | (((h1 >> 4) & 3u) << 4);
+            const uint32_t q7 = (b3 >> 4) | (((h1 >> 6) & 3u) << 4);
+            qw[r][0] = (__uint_as_float(q0 | 0x4B000000u) - 8388608.0f) - 31.5f;
+            qw[r][1] = (__uint_as_float(q1 | 0x4B000000u) - 8388608.0f) - 31.5f;
+            qw[r][2] = (__uint_as_float(q2 | 0x4B000000u) - 8388608.0f) - 31.5f;
+            qw[r][3] = (__uint_as_float(q3 | 0x4B000000u) - 8388608.0f) - 31.5f;
+            qw[r][4] = (__uint_as_float(q4 | 0x4B000000u) - 8388608.0f) - 31.5f;
+            qw[r][5] = (__uint_as_float(q5 | 0x4B000000u) - 8388608.0f) - 31.5f;
+            qw[r][6] = (__uint_as_float(q6 | 0x4B000000u) - 8388608.0f) - 31.5f;
+            qw[r][7] = (__uint_as_float(q7 | 0x4B000000u) - 8388608.0f) - 31.5f;
+        }
+#pragma unroll
+        for (int t = 0; t < NT; ++t) {
+            const float4* xp = reinterpret_cast<const float4*>(x + static_cast<size_t>(t) * K + sb * 256 + idx0);
+            const float4 xa = xp[0], xb = xp[1];
+            const float xs[8] = {xa.x, xa.y, xa.z, xa.w, xb.x, xb.y, xb.z, xb.w};
+#pragma unroll
+            for (int r = 0; r < RB; ++r) {
+                float s = 0.0f;
+#pragma unroll
+                for (int j = 0; j < 8; ++j) s = fmaf(qw[r][j], xs[j], s);
+                acc[r][t] = fmaf(eff[r], s, acc[r][t]);
+            }
+        }
+    }
+#pragma unroll
+    for (int r = 0; r < RB; ++r)
+#pragma unroll
+        for (int t = 0; t < NT; ++t)
+#pragma unroll
+            for (int off = 16; off >= 1; off >>= 1) acc[r][t] += __shfl_xor_sync(0xFFFFFFFFu, acc[r][t], off);
+    if (lane == 0) {
+#pragma unroll
+        for (int r = 0; r < RB; ++r)
+            if (row0 + r < rows)
+#pragma unroll
+                for (int t = 0; t < NT; ++t) out[static_cast<size_t>(t) * out_stride + row0 + r] = acc[r][t];
+    }
+}
+
+template <int NT>
+void launch_s6(const uint8_t* W, int rows, int K, const float* x, float* out, int out_stride, cudaStream_t s) {
+    constexpr int kRB = 2;
+    k_s6_nt<NT, kRB><<<(rows + 4 * kRB - 1) / (4 * kRB), 128, 0, s>>>(W, rows, K, x, out, out_stride);
+}
+
 }  // namespace
+
+void gemv_s6f(const uint8_t* W, int rows, int K, const float* x, int N, float* out, int out_stride, cudaStream_t s) {
+    switch (N) {
+        case 2: launch_s6<2>(W, rows, K, x, out, out_stride, s); break;
+        case 3: launch_s6<3>(W, rows, K, x, out, out_stride, s); break;
+        case 4: launch_s6<4>(W, rows, K, x, out, out_stride, s); break;
+        case 5: launch_s6<5>(W, rows, K, x, out, out_stride, s); break;
+        case 6: launch_s6<6>(W, rows, K, x, out, out_stride, s); break;
+        case 7: launch_s6<7>(W, rows, K, x, out, out_stride, s); break;
+        case 8: launch_s6<8>(W, rows, K, x, out, out_stride, s); break;
+        case 9: launch_s6<9>(W, rows, K, x, out, out_stride, s); break;
+        case 10: launch_s6<10>(W, rows, K, x, out, out_stride, s); break;
+        case 11: launch_s6<11>(W, rows, K, x, out, out_stride, s); break;
+        case 12: launch_s6<12>(W, rows, K, x, out, out_stride, s); break;
+        case 13: launch_s6<13>(W, rows, K, x, out, out_stride, s); break;
+        case 14: launch_s6<14>(W, rows, K, x, out, out_stride, s); break;
+        case 15: launch_s6<15>(W, rows, K, x, out, out_stride, s); break;
+        case 16: launch_s6<16>(W, rows, K, x, out, out_stride, s); break;
+        default: launch_s6<16>(W, rows, K, x, out, out_stride, s); break;
+    }
+}
+
+namespace {
+__device__ __forceinline__ int g_dp4a(int a, int b, int c) {
+#if defined(STRATA_USE_HIP) || (defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 610)
+    return __dp4a(a, b, c);
+#else
+    int r = c;
+    r += static_cast<int>(static_cast<int8_t>(a)) * static_cast<int>(static_cast<int8_t>(b));
+    r += static_cast<int>(static_cast<int8_t>(a >> 8)) * static_cast<int>(static_cast<int8_t>(b >> 8));
+    r += static_cast<int>(static_cast<int8_t>(a >> 16)) * static_cast<int>(static_cast<int8_t>(b >> 16));
+    r += static_cast<int>(static_cast<int8_t>(a >> 24)) * static_cast<int>(static_cast<int8_t>(b >> 24));
+    return r;
+#endif
+}
+
+__global__ void __launch_bounds__(128) k_quant_s8_32(const float* __restrict__ x, int nblk, int8_t* __restrict__ xq, float* __restrict__ xd) {
+    const int blk = blockIdx.x * 4 + (threadIdx.x >> 5), lane = threadIdx.x & 31;
+    if (blk >= nblk) return;
+    const float v = x[static_cast<size_t>(blk) * 32 + lane];
+    float am = fabsf(v);
+#pragma unroll
+    for (int o = 16; o >= 1; o >>= 1) am = fmaxf(am, __shfl_xor_sync(0xFFFFFFFFu, am, o));
+    const float sc = am * (1.0f / 127.0f), inv = sc > 0.0f ? (1.0f / sc) : 0.0f;
+    xq[static_cast<size_t>(blk) * 32 + lane] = static_cast<int8_t>(max(-127, min(127, __float2int_rn(v * inv))));
+    if (lane == 0) xd[blk] = sc;
+}
+
+template <int NT, int RB>
+__global__ void __launch_bounds__(128) k_s8_dp4a(const int8_t* __restrict__ q, const float* __restrict__ ep, int rows, int K,
+                                                 const int8_t* __restrict__ xq, const float* __restrict__ xd, float* __restrict__ out, int out_stride) {
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    const int row0 = (blockIdx.x * 4 + warp) * RB;
+    if (row0 >= rows) return;
+    const int nb32 = K >> 5, nb64 = K >> 6;
+    float acc[RB][NT];
+#pragma unroll
+    for (int r = 0; r < RB; ++r)
+#pragma unroll
+        for (int t = 0; t < NT; ++t) acc[r][t] = 0.0f;
+    for (int k = lane * 8; k < K; k += 256) {
+        const int kb32 = k >> 5, kb64 = k >> 6;
+        int2 xv[NT];
+        float xs[NT];
+#pragma unroll
+        for (int t = 0; t < NT; ++t) {
+            xv[t] = *reinterpret_cast<const int2*>(xq + static_cast<size_t>(t) * K + k);
+            xs[t] = xd[static_cast<size_t>(t) * nb32 + kb32];
+        }
+#pragma unroll
+        for (int r = 0; r < RB; ++r) {
+            const int rr = min(row0 + r, rows - 1);
+            const int2 w = *reinterpret_cast<const int2*>(q + static_cast<size_t>(rr) * K + k);
+            const float ws = ep[static_cast<size_t>(rr) * nb64 + kb64];
+#pragma unroll
+            for (int t = 0; t < NT; ++t) {
+                int dp = g_dp4a(w.x, xv[t].x, 0);
+                dp = g_dp4a(w.y, xv[t].y, dp);
+                acc[r][t] = fmaf(ws * xs[t], static_cast<float>(dp), acc[r][t]);
+            }
+        }
+    }
+#pragma unroll
+    for (int r = 0; r < RB; ++r) {
+        if (row0 + r < rows) {
+#pragma unroll
+            for (int t = 0; t < NT; ++t) {
+                float v = acc[r][t];
+#pragma unroll
+                for (int o = 16; o >= 1; o >>= 1) v += __shfl_xor_sync(0xFFFFFFFFu, v, o);
+                if (lane == 0) out[static_cast<size_t>(t) * out_stride + row0 + r] = v;
+            }
+        }
+    }
+}
+}  // namespace
+
+void gemv_s8_dp4a(const int8_t* q, const float* ep, int rows, int K, const float* x, int8_t* xq, float* xd, int N, float* out, int out_stride, cudaStream_t s) {
+    const int nblk = N * (K >> 5);
+    k_quant_s8_32<<<(nblk + 3) / 4, 128, 0, s>>>(x, nblk, xq, xd);
+    constexpr int kRB = 2;
+    const int grid = (rows + 4 * kRB - 1) / (4 * kRB);
+    switch (N) {
+        case 1: k_s8_dp4a<1, kRB><<<grid, 128, 0, s>>>(q, ep, rows, K, xq, xd, out, out_stride); break;
+        case 2: k_s8_dp4a<2, kRB><<<grid, 128, 0, s>>>(q, ep, rows, K, xq, xd, out, out_stride); break;
+        case 3: k_s8_dp4a<3, kRB><<<grid, 128, 0, s>>>(q, ep, rows, K, xq, xd, out, out_stride); break;
+        case 4: k_s8_dp4a<4, kRB><<<grid, 128, 0, s>>>(q, ep, rows, K, xq, xd, out, out_stride); break;
+        case 5: k_s8_dp4a<5, kRB><<<grid, 128, 0, s>>>(q, ep, rows, K, xq, xd, out, out_stride); break;
+        case 6: k_s8_dp4a<6, kRB><<<grid, 128, 0, s>>>(q, ep, rows, K, xq, xd, out, out_stride); break;
+        case 7: k_s8_dp4a<7, kRB><<<grid, 128, 0, s>>>(q, ep, rows, K, xq, xd, out, out_stride); break;
+        default: k_s8_dp4a<8, kRB><<<grid, 128, 0, s>>>(q, ep, rows, K, xq, xd, out, out_stride); break;
+    }
+}
 
 void gemv_s8f(const uint8_t* W, int rows, int K, const float* x, int N, float* out, int out_stride, cudaStream_t s) {
     switch (N) {

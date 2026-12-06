@@ -542,13 +542,21 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
     };
     // hyper-connection read: h -> x (the mixed input of the sub-layer) and raw (the inject weights); optionally xr = fwht128(x)
     static const bool no_fuse = std::getenv("STRATA_Q4_NOFUSE") != nullptr;
+    static const int hc_fuse_max = [] { const char* e = std::getenv("STRATA_Q4_HC_FUSE_MAX"); return e ? std::atoi(e) : 3; }();
     auto f_hc_read = [&](const HcWeights& hw, bool want_xr, cudaStream_t st) {
         if (!no_fuse && N == 1 && d_s8f_on() && !hw.down.qp && !hw.up.qp && hw.down.p && hw.up.p && hw.down.code == 8 && hw.up.code == 8 && (!hw.inject.p || (!hw.inject.qp && hw.inject.code == 8)) &&
             gpu::hc_fused_ok(c.hc, D, c.hc_rank, HD, N)) {
             gpu::hc_read_fused_f(I.h, hw.norm, hw.down.p, hw.up.p, hw.inject.p, c.hc, D, c.hc_rank, c.eps, I.hn, I.rot, I.t, I.raw, I.x, st);   // file-form S8_K, no packed copy
-        } else if (!no_fuse && hw.down.qp && hw.up.qp && (!hw.inject.p || hw.inject.qp) && gpu::hc_fused_ok(c.hc, D, c.hc_rank, HD, N) && (N <= 4 || I.win_mode || (I.batch && !I.seg && opt.max_tokens >= 16))) {   // 5..16 rows only in a batched step (prompt chunks keep today's unfused path)
+        } else if (!no_fuse && hw.down.qp && hw.up.qp && (!hw.inject.p || hw.inject.qp) && gpu::hc_fused_ok(c.hc, D, c.hc_rank, HD, N) && N <= hc_fuse_max) {
             gpu::hc_read_fused(I.h, hw.norm, hw.down.qp, hw.down.ep, hw.up.qp, hw.up.ep, hw.inject.p ? hw.inject.qp : nullptr, hw.inject.p ? hw.inject.ep : nullptr, c.hc, D, c.hc_rank, c.eps, N, I.hn,
                                I.rot, I.t, I.raw, I.x, st);
+        } else if (!no_fuse && hw.down.qp && (!hw.inject.p || hw.inject.qp) && gpu::hc_fused_ok(c.hc, D, c.hc_rank, HD, N) && I.win_mode) {
+            // Wide verify windows: fused norm_rot + split2(down, inject) avoids the tiny 2-block inject GEMV, while unfused up-proj uses k_s8_nt (faster than k_hc_up_mix_n)
+            gpu::hc_down_fused(I.h, hw.norm, hw.down.qp, hw.down.ep, hw.inject.p ? hw.inject.qp : nullptr, hw.inject.p ? hw.inject.ep : nullptr, c.hc, D, c.hc_rank, c.eps, N, I.hn, I.rot, I.t, I.raw, st);
+            gpu::hc_down_act(I.t, N, c.hc_rank, c.hc, st);
+            L::fwht128(I.t, I.trot, N, c.hc_rank, st);
+            gemv_dense(hw.up, I.trot, N, I.u, HD, st);
+            gpu::hc_mix(I.u, I.hn, N, c.hc, D, I.x, st);
         } else {
             gpu::hc_norm(I.h, hw.norm, N, c.hc, D, c.eps, I.hn, st);
             L::fwht128(I.hn, I.rot, N, HD, st);
@@ -595,7 +603,7 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
         else L::gemv2_swiglu_s8(e.sh_gate.p, e.sh_up.p, c.I_shared, D, I.xr, N, 0.0f, false, I.sh_a, c.I_shared, s2);
         L::fwht128(I.sh_a, I.shr, N, c.I_shared, s2);
         gemv_dense(e.sh_down, I.shr, N, I.sh_y, D, s2);
-        const bool fused_router = !std::getenv("STRATA_Q4_NOFUSE") && gpu::router_fused_ok(c.n_exp, D, c.top_k, N) && (N <= 4 || I.win_mode);   // 5..16 rows only in a verify window (prompt chunks and batched steps keep their path)
+        const bool fused_router = !std::getenv("STRATA_Q4_NOFUSE") && gpu::router_fused_ok(c.n_exp, D, c.top_k, N) && (N <= 4 || I.win_mode);
         if (!fused_router) L::gemv_f32(e.sh_gate_w, 1, D, I.x, N, I.sg, s2);   // BF16 tensors are plain (unrotated x)
         if (two) cudaEventRecord(I.ev_join, s2);
         if (fused_router) {
@@ -607,7 +615,8 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
         if (m_->d_usage) elastic_count_route(I.ridx, N * c.top_k, il, c.n_exp, m_->d_usage, st);   // Q4-ELASTIC: the usage of the experts, counted on the device
         if (opt.profile) sec("router_shared");
         if (m_->stager && !m_->stager->stage(il, N * c.top_k, I.ridx, st, stage_err) && stage_err.empty()) stage_err = "expert staging failed";   // the SSD tier: the selected experts become addressable
-        moe_routed(*m_, I.moe, I.win_mode ? 0 : opt.moe_tc_min_n, il, N, I.ridx, I.xr, I.gu, I.act, I.ye, st);
+        static const int win_grp = [] { const char* e = std::getenv("STRATA_Q4_WIN_GRP"); return e ? std::atoi(e) : 0; }();
+        moe_routed(*m_, I.moe, I.win_mode ? win_grp : opt.moe_tc_min_n, il, N, I.ridx, I.xr, I.gu, I.act, I.ye, st);
         if (opt.profile) sec("moe_routed");
         if (two) cudaStreamWaitEvent(st, I.ev_join, 0);
         if (fuse_inject) gpu::moe_merge_inject(I.ye, I.rw, I.sh_y, I.sg, I.raw, c.top_k, D, c.hc, I.h, st);   // decode graph, one token: h += y * inject weights directly
@@ -1204,6 +1213,26 @@ bool Q4Engine::embed_rows(const int* ids_host, int n, float* tmp, float* out, cu
     return true;
 }
 
+bool Q4Engine::embed_one_stage(int id_host, cudaStream_t s, std::string& err) {
+    Impl& I = *p_;
+    const Q4Cfg& c = m_->cfg;
+    if (!I.d_tids || id_host < 0 || id_host >= c.V) { err = "embed_one_stage: bad id or taps not armed"; return false; }
+    if (m_->embed.p) {
+        I.h_tids[0] = id_host;
+        return cu_ok(cudaMemcpyAsync(I.d_tids, I.h_tids, sizeof(int), cudaMemcpyHostToDevice, s), "embed id H2D", err);
+    }
+    std::memcpy(I.h_tstage, m_->h_embed + static_cast<size_t>(id_host) * I.embrow_bytes, I.embrow_bytes);
+    return cu_ok(cudaMemcpyAsync(I.d_trows, I.h_tstage, I.embrow_bytes, cudaMemcpyHostToDevice, s), "embed row H2D", err);
+}
+
+void Q4Engine::embed_one_staged(float* tmp, float* out, cudaStream_t s) {
+    Impl& I = *p_;
+    const Q4Cfg& c = m_->cfg;
+    if (m_->embed.p) L::embed_s8k(m_->embed.p, c.D, I.d_tids, 1, tmp, s);
+    else L::embed_s8k(I.d_trows, c.D, I.d_iota, 1, tmp, s);
+    L::fwht128(tmp, out, 1, c.D, s);
+}
+
 void Q4Engine::head_logits(const float* x, int n, float* xr, float* lg, cudaStream_t s) {
     const Q4Cfg& c = m_->cfg;
     L::fwht128(x, xr, n, c.D, s);
@@ -1211,6 +1240,16 @@ void Q4Engine::head_logits(const float* x, int n, float* xr, float* lg, cudaStre
     g_win_gemv = true;   // up to 16 rows on the window GEMV
     gemv_dense(m_->head, xr, n, lg, c.V, s);
     g_win_gemv = was;
+}
+
+void Q4Engine::head_logits_dp4a(const float* x, int n, float* xr, int8_t* xq, float* xd, float* lg, cudaStream_t s) {
+    const Q4Cfg& c = m_->cfg;
+    if (m_->head.qp && m_->head.ep && (c.D & 255) == 0 && n >= 1 && n <= 8) {
+        L::fwht128(x, xr, n, c.D, s);
+        gpu::gemv_s8_dp4a(m_->head.qp, m_->head.ep, c.V, c.D, xr, xq, xd, n, lg, c.V, s);
+        return;
+    }
+    head_logits(x, n, xr, lg, s);
 }
 
 bool Q4Engine::forward_spec(const int* ids, int N, int* argmax_out, std::string& err) {

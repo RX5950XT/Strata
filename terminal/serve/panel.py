@@ -174,7 +174,8 @@ def model_info(model_id: str, path: Path, cfg: dict[str, Any]) -> dict[str, Any]
         "n_ctx": ctx,
         "kv": arg(args, "--kv") or "fp16",
         "mtp": (("DSpark" if cfg.get("drafting", "dspark") != "off" and arg(args, "--draft") != "off" else "關") if ink
-                else (f"猜 {arg(args, '--spec') or 2} 個字" if cfg.get("qwen4_mtp") and str(cfg.get("qwen4_mtp_mode", "auto")).lower() != "off" else "關") if q4
+                else ("DFlash2" if (cfg.get("qwen4_df2") and str(cfg.get("qwen4_df2_mode", "off")).lower() != "off") or "--df2" in args
+                      else (f"猜 {arg(args, '--spec') or 2} 個字" if cfg.get("qwen4_mtp") and str(cfg.get("qwen4_mtp_mode", "auto")).lower() != "off" else "關")) if q4
                 else f"猜 {arg(args, '--spec')} 個字" if "--mtp" in args and arg(args, "--spec") else "關"),
         "vision": (("引擎內建" if "--vision" in args else "關") if ink or q4
                    else ("另一張卡" if vision.get("gpu_uuid") else "GPU" if vision.get("gpu") else "CPU") if vision else "關"),

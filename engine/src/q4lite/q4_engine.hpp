@@ -129,7 +129,10 @@ public:
     // the drafter's view of the target: the true-domain embedding rows of n <= 16 host token ids (out [n][D], tmp [n][D] scratch) and the lm_head logits of n <= 16
     // true-domain rows (xr [n][D] scratch, lg [n][V]); both on stream s
     bool embed_rows(const int* ids_host, int n, float* tmp, float* out, cudaStream_t s, std::string& err);
+    bool embed_one_stage(int id_host, cudaStream_t s, std::string& err);          // host-side staging (works for both device and host-resident embed_tokens)
+    void embed_one_staged(float* tmp, float* out, cudaStream_t s);                // CUDA-graph capturable decode of the staged row
     void head_logits(const float* x, int n, float* xr, float* lg, cudaStream_t s);
+    void head_logits_dp4a(const float* x, int n, float* xr, int8_t* xq, float* xd, float* lg, cudaStream_t s);
 
     // test hook: named intermediates "L<il>.<tag>" of the last forward() when opt.capture: [N][width] floats
     const std::map<std::string, std::vector<float>>& captures() const { return cap_; }

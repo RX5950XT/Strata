@@ -1037,6 +1037,10 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
     const bool sampled = force_host || sp.temperature > 0.0f || sp.has_penalty();
     end = DecodeEnd::Done;
     static const int max_w = [] { const char* e = std::getenv("STRATA_DF2_WINDOW"); const int v = e ? std::atoi(e) : Q4Df2::kRows; return std::max(2, std::min(Q4Df2::kRows, v)); }();
+    static const bool dyn_w = [] { const char* e = std::getenv("STRATA_DF2_DYN"); return !(e && e[0] == '0'); }();
+    static const float t_base = [] { const char* e = std::getenv("STRATA_DF2_TBASE"); return e ? static_cast<float>(std::atof(e)) : 12.0f; }();
+    static const float t_step = [] { const char* e = std::getenv("STRATA_DF2_TSTEP"); return e ? static_cast<float>(std::atof(e)) : 2.6f; }();
+    static const float conf_cal = [] { const char* e = std::getenv("STRATA_DF2_CAL"); return e ? static_cast<float>(std::atof(e)) : 0.90f; }();
     int win[16], am[16], keep_h = 0;
     std::vector<float> win_lg, copy;
     std::vector<int> scratch, hist;
@@ -1045,9 +1049,29 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
     cudaStream_t es = eng_.stream();
     while (made < limit) {
         if (cancelled && cancelled()) { end = DecodeEnd::Cancel; return true; }
-        int N = std::min(max_w, std::min(limit - made, eng_.opt.max_ctx - eng_.pos()));
-        while (N >= 2 && !eng_.window_ok(N)) --N;
-        if (N < 2) { end = DecodeEnd::NeedPlain; return true; }
+        int N_avail = std::min(max_w, std::min(limit - made, eng_.opt.max_ctx - eng_.pos()));
+        while (N_avail >= 2 && !eng_.window_ok(N_avail)) --N_avail;
+        if (N_avail < 2) { end = DecodeEnd::NeedPlain; return true; }
+        int N = N_avail;
+        if (dyn_w && N_avail > 2) {
+            // Choose N from {2, 3, 4, 6, 8} (<= N_avail) maximising expected tok/ms using the selector's calibrated probabilities
+            static constexpr int kCands[] = {2, 3, 4, 6, 8};
+            float cum = 1.0f, ek[9];
+            ek[1] = 1.0f;
+            for (int n = 2; n <= N_avail; ++n) {
+                const float p = std::max(0.0f, std::min(1.0f, dconf_[n - 2] * conf_cal));
+                cum *= p;
+                ek[n] = ek[n - 1] + cum;
+            }
+            float best_rate = -1.0f;
+            int best_n = std::min(4, N_avail);
+            for (int c : kCands) {
+                if (c > N_avail || !eng_.window_ok(c)) continue;
+                const float rate = ek[c] / (t_base + t_step * static_cast<float>(c));
+                if (rate > best_rate) { best_rate = rate; best_n = c; }
+            }
+            N = best_n;
+        }
         const auto t0 = clk::now();
         const int p0 = eng_.pos();
         win[0] = seq.back();
@@ -1091,7 +1115,7 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
         // the kept rows' taps (rows 0 .. keep - 1 of the window, positions p0 ...) -> the context; the next block for next_tok at p0 + keep
         const auto t1 = clk::now();
         if (!df2_->context(eng_.taps_dev(), keep, p0, err)) return false;
-        if (!df2_->draft(next_tok, p0 + keep, Q4Df2::kDrafts, dr_, dconf_, err)) return false;
+        if (!df2_->draft(next_tok, p0 + keep, max_w - 1, dr_, dconf_, err)) return false;
         mtp_pos_ = eng_.pos();
         if (st) {
             ++st->rounds;

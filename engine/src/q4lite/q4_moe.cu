@@ -97,28 +97,14 @@ __device__ __forceinline__ void dispatch_code(int code, F&& f) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------- the shared table
-// Codes 1 and 7 need a 2 KiB table in shared memory: the E8P codebook (256 x 8 bytes, copied from global memory) or the S1.5 trit LUT (byte b -> its 5 signed trits as 5 bytes, 8 bytes per entry).
+// Codes 1 and 7 need a 2 KiB table in shared memory: the E8P codebook (256 x 8 bytes) or the S1.5 trit LUT (256 x 8 bytes), both precomputed on the device (s15 follows e8p at +512 uint32s).
 // A block-uniform call: it contains a __syncthreads().
 template <int C>
 __device__ __forceinline__ void fill_tab(uint32_t* s_tab, const uint32_t* e8p, int tid, int nt) {
-    if constexpr (C == 7) {
-        for (int i = tid; i < 512; i += nt) s_tab[i] = e8p[i];
-        __syncthreads();
-    } else if constexpr (C == 1) {
-        for (int b = tid; b < 256; b += nt) {
-            uint32_t lo = 0, hi = 0;
-            if (b < 243) {
-                int x = b;
-#pragma unroll
-                for (int j = 0; j < 4; ++j) {
-                    lo |= static_cast<uint32_t>((x % 3 - 1) & 0xFF) << (8 * j);
-                    x /= 3;
-                }
-                hi = static_cast<uint32_t>((x % 3 - 1) & 0xFF);
-            }
-            s_tab[2 * b] = lo;
-            s_tab[2 * b + 1] = hi;
-        }
+    if constexpr (C == 7 || C == 1) {
+        const uint4* src = reinterpret_cast<const uint4*>(C == 7 ? e8p : e8p + 512);
+        uint4* dst = reinterpret_cast<uint4*>(s_tab);
+        for (int i = tid; i < 128; i += nt) dst[i] = src[i];
         __syncthreads();
     }
 }
@@ -167,15 +153,16 @@ __device__ __forceinline__ float qval(uint32_t wp, int j) {
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------- the row dot
 // rowp[r]: the first superblock of RB rows; act[t]: the activation row of token t (float [K] or Q8Blk [K/64]); only the first ntok tokens are used.  acc[r][t] gets the butterfly-summed row dots.
-template <int C, bool Q8, int RB, int NT>
-__device__ __forceinline__ void row_dot(const uint8_t* const (&rowp)[RB], int nsb, const void* const (&act)[NT], int ntok, int lane, const uint32_t* tab, float (&acc)[RB][NT]) {
+template <int C, bool Q8, int RB, int NT, class ActArr>
+__device__ __forceinline__ void row_dot(const uint8_t* const (&rowp)[RB], int nsb, const ActArr& act, int ntok, int lane, const uint32_t* tab, float (&acc)[RB][NT]) {
     constexpr int SB = sb_bytes(C);
+    constexpr int kUnr = (NT > 1) ? 1 : kSbUnroll;
     const int g = lane >> 3, idx0 = lane * 8;
 #pragma unroll
     for (int r = 0; r < RB; ++r)
 #pragma unroll
         for (int t = 0; t < NT; ++t) acc[r][t] = 0.0f;
-#pragma unroll kSbUnroll
+#pragma unroll kUnr
     for (int sb = 0; sb < nsb; ++sb) {
         uint32_t w0[RB], w1[RB];
         float eff[RB];
@@ -237,7 +224,8 @@ __device__ __forceinline__ void row_dot(const uint8_t* const (&rowp)[RB], int ns
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------- per-pair gate/up and down
 // DN = false: gu[p][r] = W_gu(row r) . act[token], rows = 2I, K = D;  DN = true: ye[p][r] = W_dn(row r) . act[p], rows = D, K = I
-template <bool DN, bool Q8>
+// RTILES: row tiles processed per block (amortises the 2 KiB shared LUT load across RTILES * 4 * kRB rows; RTILES = 1 for N == 1 keeps the default path identical).
+template <bool DN, bool Q8, int RTILES = 1>
 __global__ void __launch_bounds__(128) k_gemv(const uint8_t* __restrict__ sec4, const ExpertDesc* __restrict__ desc, int layer_base, const int* __restrict__ idx, int top_k, int rows, int K, int I,
                                               const void* __restrict__ act, float* __restrict__ out, const uint8_t* const* __restrict__ slab_ptrs, const uint32_t* __restrict__ e8p) {
     __shared__ __align__(16) uint32_t s_tab[512];
@@ -250,21 +238,25 @@ __global__ void __launch_bounds__(128) k_gemv(const uint8_t* __restrict__ sec4, 
     const size_t a_off = DN ? static_cast<size_t>(p) : static_cast<size_t>(p / top_k);
     const void* a = Q8 ? static_cast<const void*>(static_cast<const Q8Blk*>(act) + a_off * (K >> 6)) : static_cast<const void*>(static_cast<const float*>(act) + a_off * K);
     const uint8_t* wbase = slab + (DN ? d.dn_off : 2 * I);
-    const int row0 = (blockIdx.x * 4 + warp) * kRB;
     dispatch_code(code, [&](auto cc) {
         constexpr int C = decltype(cc)::value;
         fill_tab<C>(s_tab, e8p, threadIdx.x, blockDim.x);
         const int nsb = K >> 8;
-        const uint8_t* rp[kRB];
-#pragma unroll
-        for (int r = 0; r < kRB; ++r) rp[r] = wbase + static_cast<size_t>(min(row0 + r, rows - 1)) * nsb * sb_bytes(C);
-        float acc[kRB][1];
         const void* ap[1] = {a};
-        row_dot<C, Q8, kRB, 1>(rp, nsb, ap, 1, lane, s_tab, acc);
-        if (lane == 0) {
 #pragma unroll
-            for (int r = 0; r < kRB; ++r)
-                if (row0 + r < rows) out[static_cast<size_t>(p) * rows + row0 + r] = acc[r][0];
+        for (int rt = 0; rt < RTILES; ++rt) {
+            const int row0 = ((blockIdx.x * RTILES + rt) * 4 + warp) * kRB;
+            if (row0 >= rows) break;
+            const uint8_t* rp[kRB];
+#pragma unroll
+            for (int r = 0; r < kRB; ++r) rp[r] = wbase + static_cast<size_t>(min(row0 + r, rows - 1)) * nsb * sb_bytes(C);
+            float acc[kRB][1];
+            row_dot<C, Q8, kRB, 1>(rp, nsb, ap, 1, lane, s_tab, acc);
+            if (lane == 0) {
+#pragma unroll
+                for (int r = 0; r < kRB; ++r)
+                    if (row0 + r < rows) out[static_cast<size_t>(p) * rows + row0 + r] = acc[r][0];
+            }
         }
     });
 }
@@ -442,13 +434,15 @@ __global__ void __launch_bounds__(1024) k_route(const int* __restrict__ idx, int
     }
 }
 
-// grid (row blocks, max_tiles), block 128 = 4 warps x kGRB rows.  DN = false: gu[pp][r] = W_gu(r) . x[pp / top_k]; DN = true: ye[pp][r] = W_dn(r) . act[pp]
-template <bool DN>
+// grid (row blocks, max_tiles), block 128 = 4 warps x GRB rows.  DN = false: gu[pp][r] = W_gu(r) . x[pp / top_k]; DN = true: ye[pp][r] = W_dn(r) . act[pp]
+template <bool DN, int GNT, int GRB>
 __global__ void __launch_bounds__(128) k_grouped(const uint8_t* __restrict__ sec4, const ExpertDesc* __restrict__ desc, int layer_base, const uint8_t* const* __restrict__ slab_ptrs,
                                                  const int* __restrict__ perm, const int* __restrict__ tile_e, const int* __restrict__ tile_j, const int* __restrict__ exp_start,
                                                  const int* __restrict__ exp_cnt, const int* __restrict__ ntiles, int top_k, int rows, int K, int I, const float* __restrict__ act,
                                                  float* __restrict__ out, const uint32_t* __restrict__ e8p) {
     __shared__ __align__(16) uint32_t s_tab[512];
+    __shared__ int s_pp[GNT];
+    __shared__ const void* s_ap[GNT];
     const int tile = blockIdx.y;
     if (tile >= ntiles[0]) return;
     const int e = tile_e[tile], j = tile_j[tile];
@@ -456,35 +450,34 @@ __global__ void __launch_bounds__(128) k_grouped(const uint8_t* __restrict__ sec
     const ExpertDesc d = desc[e_glob];
     const uint8_t* slab = slab_ptrs ? slab_ptrs[e_glob] : sec4 + d.off;
     if (!slab) return;
-    const int start = exp_start[e] + j * kGNT;
-    const int cnt = min(kGNT, exp_cnt[e] - j * kGNT);
+    const int start = exp_start[e] + j * GNT;
+    const int cnt = min(GNT, exp_cnt[e] - j * GNT);
     const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
-    const void* ap[kGNT];
-    int pp[kGNT];
-#pragma unroll
-    for (int t = 0; t < kGNT; ++t) {
-        pp[t] = t < cnt ? perm[start + t] : perm[start];
-        ap[t] = act + static_cast<size_t>(DN ? pp[t] : pp[t] / top_k) * K;
+    if (threadIdx.x < GNT) {
+        const int p = threadIdx.x < cnt ? perm[start + threadIdx.x] : perm[start];
+        s_pp[threadIdx.x] = p;
+        s_ap[threadIdx.x] = act + static_cast<size_t>(DN ? p : p / top_k) * K;
     }
+    __syncthreads();
     const int code = DN ? d.dn_code : d.gu_code;
     const uint8_t* wbase = slab + (DN ? d.dn_off : 2 * I);
-    const int row0 = (blockIdx.x * 4 + warp) * kGRB;
+    const int row0 = (blockIdx.x * 4 + warp) * GRB;
     dispatch_code(code, [&](auto cc) {
         constexpr int C = decltype(cc)::value;
         fill_tab<C>(s_tab, e8p, threadIdx.x, blockDim.x);
         const int nsb = K >> 8;
-        const uint8_t* rp[kGRB];
+        const uint8_t* rp[GRB];
 #pragma unroll
-        for (int r = 0; r < kGRB; ++r) rp[r] = wbase + static_cast<size_t>(min(row0 + r, rows - 1)) * nsb * sb_bytes(C);
-        float acc[kGRB][kGNT];
-        row_dot<C, false, kGRB, kGNT>(rp, nsb, ap, cnt, lane, s_tab, acc);
+        for (int r = 0; r < GRB; ++r) rp[r] = wbase + static_cast<size_t>(min(row0 + r, rows - 1)) * nsb * sb_bytes(C);
+        float acc[GRB][GNT];
+        row_dot<C, false, GRB, GNT>(rp, nsb, s_ap, cnt, lane, s_tab, acc);
         if (lane == 0) {
 #pragma unroll
-            for (int r = 0; r < kGRB; ++r)
+            for (int r = 0; r < GRB; ++r)
                 if (row0 + r < rows)
 #pragma unroll
-                    for (int t = 0; t < kGNT; ++t)
-                        if (t < cnt) out[static_cast<size_t>(pp[t]) * rows + row0 + r] = acc[r][t];
+                    for (int t = 0; t < GNT; ++t)
+                        if (t < cnt) out[static_cast<size_t>(s_pp[t]) * rows + row0 + r] = acc[r][t];
         }
     });
 }
@@ -961,8 +954,23 @@ bool moe_set_e8p_table(const uint8_t* host_2048) {
     uint32_t* p = const_cast<uint32_t*>(g_e8p_dev[dev & 63]);
     if (!p) {
         void* q = nullptr;
-        if (cudaMalloc(&q, 2048) != cudaSuccess) return false;
+        if (cudaMalloc(&q, 4096) != cudaSuccess) return false;   // first 2048 B: E8P codebook; next 2048 B: S1.5 trit LUT
         p = static_cast<uint32_t*>(q);
+        uint32_t s15[512];
+        for (int b = 0; b < 256; ++b) {
+            uint32_t lo = 0, hi = 0;
+            if (b < 243) {
+                int x = b;
+                for (int j = 0; j < 4; ++j) {
+                    lo |= static_cast<uint32_t>((x % 3 - 1) & 0xFF) << (8 * j);
+                    x /= 3;
+                }
+                hi = static_cast<uint32_t>((x % 3 - 1) & 0xFF);
+            }
+            s15[2 * b] = lo;
+            s15[2 * b + 1] = hi;
+        }
+        if (cudaMemcpy(p + 512, s15, 2048, cudaMemcpyHostToDevice) != cudaSuccess) { cudaFree(p); return false; }
         g_e8p_dev[dev & 63] = p;
     }
     return cudaMemcpy(p, host_2048, 2048, cudaMemcpyHostToDevice) == cudaSuccess;
@@ -1005,6 +1013,12 @@ void quant_q8(const float* x, Q8Blk* out, int M, int K, bool fwht, cudaStream_t 
 void moe_gu(const uint8_t* sec4, const ExpertDesc* desc, int layer_base, const int* idx, int N, int top_k, int E, int D, int I, const void* act, bool act_q8, float* gu, cudaStream_t s,
             const uint8_t* const* slab_ptrs) {
     (void)E;
+    if (!act_q8 && N >= 2) {
+        constexpr int kRT = 4;
+        const dim3 grid((2 * I + 4 * kRB * kRT - 1) / (4 * kRB * kRT), N * top_k);
+        k_gemv<false, false, kRT><<<grid, 128, 0, s>>>(sec4, desc, layer_base, idx, top_k, 2 * I, D, I, act, gu, slab_ptrs, e8p_dev());
+        return;
+    }
     const dim3 grid((2 * I + 4 * kRB - 1) / (4 * kRB), N * top_k);
     if (act_q8) k_gemv<false, true><<<grid, 128, 0, s>>>(sec4, desc, layer_base, idx, top_k, 2 * I, D, I, act, gu, slab_ptrs, e8p_dev());
     else k_gemv<false, false><<<grid, 128, 0, s>>>(sec4, desc, layer_base, idx, top_k, 2 * I, D, I, act, gu, slab_ptrs, e8p_dev());
@@ -1019,6 +1033,12 @@ void moe_act(const uint8_t* sec4, const ExpertDesc* desc, int layer_base, const 
 void moe_dn(const uint8_t* sec4, const ExpertDesc* desc, int layer_base, const int* idx, int N, int top_k, int E, int D, int I, const void* act, bool act_q8, float* ye, cudaStream_t s,
             const uint8_t* const* slab_ptrs) {
     (void)E;
+    if (!act_q8 && N >= 2) {
+        constexpr int kRT = 4;
+        const dim3 grid((D + 4 * kRB * kRT - 1) / (4 * kRB * kRT), N * top_k);
+        k_gemv<true, false, kRT><<<grid, 128, 0, s>>>(sec4, desc, layer_base, idx, top_k, D, I, I, act, ye, slab_ptrs, e8p_dev());
+        return;
+    }
     const dim3 grid((D + 4 * kRB - 1) / (4 * kRB), N * top_k);
     if (act_q8) k_gemv<true, true><<<grid, 128, 0, s>>>(sec4, desc, layer_base, idx, top_k, D, I, I, act, ye, slab_ptrs, e8p_dev());
     else k_gemv<true, false><<<grid, 128, 0, s>>>(sec4, desc, layer_base, idx, top_k, D, I, I, act, ye, slab_ptrs, e8p_dev());
@@ -1065,22 +1085,37 @@ void grouped_free(GroupWork& w) {
     w = GroupWork{};
 }
 
+static inline int grouped_tn(int P) { return P <= 64 ? 8 : kGNT; }
+
 void grouped_route(const GroupWork& w, const int* idx, int P, cudaStream_t s) {
-    k_route<<<1, 1024, sizeof(int) * 2 * w.n_exp, s>>>(idx, P, w.n_exp, w.perm, w.tile_e, w.tile_j, w.exp_start, w.exp_cnt, w.ntiles, kGNT);
+    const int tn = grouped_tn(P);
+    k_route<<<1, 1024, sizeof(int) * 2 * w.n_exp, s>>>(idx, P, w.n_exp, w.perm, w.tile_e, w.tile_j, w.exp_start, w.exp_cnt, w.ntiles, tn);
 }
 
 void grouped_gu(const GroupWork& w, const uint8_t* sec4, const ExpertDesc* desc, int layer_base, const uint8_t* const* slab_ptrs, int P, int top_k, int D, int I, const float* x, float* gu,
                 cudaStream_t s) {
-    const int max_tiles = std::min(w.max_tiles, P / kGNT + w.n_exp + 1);
-    const dim3 grid((2 * I + 4 * kGRB - 1) / (4 * kGRB), max_tiles);
-    k_grouped<false><<<grid, 128, 0, s>>>(sec4, desc, layer_base, slab_ptrs, w.perm, w.tile_e, w.tile_j, w.exp_start, w.exp_cnt, w.ntiles, top_k, 2 * I, D, I, x, gu, e8p_dev());
+    const int tn = grouped_tn(P);
+    const int max_tiles = std::min(w.max_tiles, std::min(P, P / tn + w.n_exp + 1));
+    if (tn == 8) {
+        const dim3 grid((2 * I + 3) / 4, max_tiles);
+        k_grouped<false, 8, 1><<<grid, 128, 0, s>>>(sec4, desc, layer_base, slab_ptrs, w.perm, w.tile_e, w.tile_j, w.exp_start, w.exp_cnt, w.ntiles, top_k, 2 * I, D, I, x, gu, e8p_dev());
+    } else {
+        const dim3 grid((2 * I + 4 * kGRB - 1) / (4 * kGRB), max_tiles);
+        k_grouped<false, kGNT, kGRB><<<grid, 128, 0, s>>>(sec4, desc, layer_base, slab_ptrs, w.perm, w.tile_e, w.tile_j, w.exp_start, w.exp_cnt, w.ntiles, top_k, 2 * I, D, I, x, gu, e8p_dev());
+    }
 }
 
 void grouped_dn(const GroupWork& w, const uint8_t* sec4, const ExpertDesc* desc, int layer_base, const uint8_t* const* slab_ptrs, int P, int top_k, int D, int I, const float* act, float* ye,
                 cudaStream_t s) {
-    const int max_tiles = std::min(w.max_tiles, P / kGNT + w.n_exp + 1);
-    const dim3 grid((D + 4 * kGRB - 1) / (4 * kGRB), max_tiles);
-    k_grouped<true><<<grid, 128, 0, s>>>(sec4, desc, layer_base, slab_ptrs, w.perm, w.tile_e, w.tile_j, w.exp_start, w.exp_cnt, w.ntiles, top_k, D, I, I, act, ye, e8p_dev());
+    const int tn = grouped_tn(P);
+    const int max_tiles = std::min(w.max_tiles, std::min(P, P / tn + w.n_exp + 1));
+    if (tn == 8) {
+        const dim3 grid((D + 3) / 4, max_tiles);
+        k_grouped<true, 8, 1><<<grid, 128, 0, s>>>(sec4, desc, layer_base, slab_ptrs, w.perm, w.tile_e, w.tile_j, w.exp_start, w.exp_cnt, w.ntiles, top_k, D, I, I, act, ye, e8p_dev());
+    } else {
+        const dim3 grid((D + 4 * kGRB - 1) / (4 * kGRB), max_tiles);
+        k_grouped<true, kGNT, kGRB><<<grid, 128, 0, s>>>(sec4, desc, layer_base, slab_ptrs, w.perm, w.tile_e, w.tile_j, w.exp_start, w.exp_cnt, w.ntiles, top_k, D, I, I, act, ye, e8p_dev());
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------- host side of the tensor-core grouped kernels
