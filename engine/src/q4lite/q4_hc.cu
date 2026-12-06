@@ -459,49 +459,63 @@ void run_split2(const int8_t* q_down, const float* e_down, int rank, const int8_
     }
 }
 
-// the same for NT = 2..4 tokens in one block: the up weights of a position are read once for all NT tokens (grid D / 2, no token axis); every token's arithmetic is the one of k_hc_up_mix
-template <int NT>
+// NT = 2..16 tokens in one block, DPB output positions per block: all 8 warps share silu+FWHT of the NT tokens, weights are decoded to float once and reused across all NT tokens.
+template <int NT, int DPB = 8>
 __global__ void __launch_bounds__(256) k_hc_up_mix_n(const float* __restrict__ t_all, const int8_t* __restrict__ qu, const float* __restrict__ epu, const float* __restrict__ hn_all, int hc, int D,
                                                      float inv_hc, float* __restrict__ x_all) {
+    constexpr int IT = DPB / 2;
     __shared__ float trot[NT][256];
-    __shared__ float part[NT][8];
+    __shared__ float part[NT][DPB * 4];
     const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
-    if (warp < 2) {   // silu(t / hc) then FWHT-128 of each half, per token
+    const int c = warp & 3, pj = warp >> 2;
+    const int g = lane >> 3, idx0 = g * 64 + (lane & 7) * 8;
+    uint2 w[IT];
+    float eff[IT];
+#pragma unroll
+    for (int it = 0; it < IT; ++it) {   // issue weight loads before silu+FWHT so latency overlaps
+        const int d = blockIdx.x * DPB + it * 2 + pj;
+        const int row = c * D + d;
+        eff[it] = epu[static_cast<size_t>(row) * 4 + g];
+        w[it] = *reinterpret_cast<const uint2*>(qu + static_cast<size_t>(row) * 256 + idx0);
+    }
+    for (int h = warp; h < 2 * NT; h += 8) {   // all 8 warps compute silu(t / hc) + FWHT-128 in parallel
+        const int tk = h >> 1, half = h & 1;
+        const float* t = t_all + static_cast<size_t>(tk) * 256 + half * 128;
+        float v[4];
+#pragma unroll
+        for (int i = 0; i < 4; ++i) v[i] = siluf_(t[lane * 4 + i] * inv_hc);
+        dk::fwht128_warp(v, lane);
+#pragma unroll
+        for (int i = 0; i < 4; ++i) trot[tk][half * 128 + lane * 4 + i] = v[i];
+    }
+    __syncthreads();
+#pragma unroll
+    for (int it = 0; it < IT; ++it) {
+        const int dloc = it * 2 + pj;
+        const int d = blockIdx.x * DPB + dloc;
+        const uint32_t ww[2] = {w[it].x, w[it].y};
+        float qw[8];
+#pragma unroll
+        for (int j = 0; j < 8; ++j) qw[j] = static_cast<float>(static_cast<int8_t>((ww[j >> 2] >> (8 * (j & 3))) & 0xFFu));
+        const float ef = eff[it];
 #pragma unroll
         for (int tk = 0; tk < NT; ++tk) {
-            const float* t = t_all + static_cast<size_t>(tk) * 256;
-            float v[4];
+            float s = 0.0f;
 #pragma unroll
-            for (int i = 0; i < 4; ++i) v[i] = siluf_(t[warp * 128 + lane * 4 + i] * inv_hc);
-            dk::fwht128_warp(v, lane);
+            for (int j = 0; j < 8; ++j) s += qw[j] * trot[tk][idx0 + j];
+            float acc = ef * s;
 #pragma unroll
-            for (int i = 0; i < 4; ++i) trot[tk][warp * 128 + lane * 4 + i] = v[i];
+            for (int off = 16; off >= 1; off >>= 1) acc += __shfl_xor_sync(0xFFFFFFFFu, acc, off);
+            if (lane == 0) part[tk][dloc * 4 + c] = sigmoidf_(acc) * hn_all[static_cast<size_t>(tk) * hc * D + static_cast<size_t>(c) * D + d];
         }
     }
     __syncthreads();
-    const int dloc = warp >> 2, c = warp & 3;
-    const int d = blockIdx.x * 2 + dloc;
-    const int row = c * D + d;
-    const int g = lane >> 3, idx0 = g * 64 + (lane & 7) * 8;
-    const float eff = epu[static_cast<size_t>(row) * 4 + g];
-    const uint2 w = *reinterpret_cast<const uint2*>(qu + static_cast<size_t>(row) * 256 + idx0);
-    const uint32_t ww[2] = {w.x, w.y};
-#pragma unroll
-    for (int tk = 0; tk < NT; ++tk) {
-        float s = 0.0f;
-#pragma unroll
-        for (int j = 0; j < 8; ++j) s += static_cast<float>(static_cast<int8_t>((ww[j >> 2] >> (8 * (j & 3))) & 0xFFu)) * trot[tk][idx0 + j];
-        float acc = eff * s;
-#pragma unroll
-        for (int off = 16; off >= 1; off >>= 1) acc += __shfl_xor_sync(0xFFFFFFFFu, acc, off);
-        if (lane == 0) part[tk][warp] = sigmoidf_(acc) * hn_all[static_cast<size_t>(tk) * hc * D + static_cast<size_t>(c) * D + d];
-    }
-    __syncthreads();
-    if (threadIdx.x < 2 * NT) {
-        const int tk = threadIdx.x >> 1, dd = blockIdx.x * 2 + (threadIdx.x & 1);
+    for (int idx = threadIdx.x; idx < DPB * NT; idx += blockDim.x) {
+        const int tk = idx / DPB, dloc = idx - tk * DPB;
         float sum = 0.0f;
-        for (int cc = 0; cc < 4; ++cc) sum += part[tk][(threadIdx.x & 1) * 4 + cc];   // fixed order over the branches (hc == 4)
-        x_all[static_cast<size_t>(tk) * D + dd] = sum / static_cast<float>(hc);
+#pragma unroll
+        for (int cc = 0; cc < 4; ++cc) sum += part[tk][dloc * 4 + cc];   // fixed order over the branches (hc == 4)
+        x_all[static_cast<size_t>(tk) * D + blockIdx.x * DPB + dloc] = sum / static_cast<float>(hc);
     }
 }
 
@@ -559,24 +573,49 @@ void hc_read_fused(const float* h, const float* norm_w, const int8_t* q_down, co
         return;
     }
 #endif
-    switch (N) {   // CUDA: a window of 2..4 tokens in one block (the up weights are read once for all tokens)
+    switch (N) {   // CUDA: NT tokens in one block, 8 output positions per block
         case 1: k_hc_up_mix<<<dim3(D / 2, 1), 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 2: k_hc_up_mix_n<2><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 3: k_hc_up_mix_n<3><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 4: k_hc_up_mix_n<4><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 5: k_hc_up_mix_n<5><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 6: k_hc_up_mix_n<6><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 7: k_hc_up_mix_n<7><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 8: k_hc_up_mix_n<8><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 9: k_hc_up_mix_n<9><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 10: k_hc_up_mix_n<10><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 11: k_hc_up_mix_n<11><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 12: k_hc_up_mix_n<12><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 13: k_hc_up_mix_n<13><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 14: k_hc_up_mix_n<14><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 15: k_hc_up_mix_n<15><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        case 16: k_hc_up_mix_n<16><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
-        default: k_hc_up_mix_n<16><<<D / 2, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 2: k_hc_up_mix_n<2, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 3: k_hc_up_mix_n<3, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 4: k_hc_up_mix_n<4, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 5: k_hc_up_mix_n<5, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 6: k_hc_up_mix_n<6, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 7: k_hc_up_mix_n<7, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 8: k_hc_up_mix_n<8, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 9: k_hc_up_mix_n<9, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 10: k_hc_up_mix_n<10, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 11: k_hc_up_mix_n<11, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 12: k_hc_up_mix_n<12, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 13: k_hc_up_mix_n<13, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 14: k_hc_up_mix_n<14, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 15: k_hc_up_mix_n<15, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        case 16: k_hc_up_mix_n<16, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+        default: k_hc_up_mix_n<16, 8><<<D / 8, 256, 0, s>>>(t, q_up, e_up, hn, hc, D, inv_hc, x); break;
+    }
+}
+
+void hc_down_fused(const float* h, const float* norm_w, const int8_t* q_down, const float* e_down, const int8_t* q_inj, const float* e_inj, int hc, int D, int rank,
+                   float eps, int N, float* hn, float* rot, float* t, float* raw, cudaStream_t s) {
+    k_hc_norm_rot<<<dim3(hc, N), 256, 0, s>>>(h, norm_w, hc, D, eps, hn, rot);
+    const int K = hc * D;
+    switch (N) {
+        case 1: run_split2<1>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 2: run_split2<2>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 3: run_split2<3>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 4: run_split2<4>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 5: run_split2<5>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 6: run_split2<6>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 7: run_split2<7>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 8: run_split2<8>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 9: run_split2<9>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 10: run_split2<10>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 11: run_split2<11>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 12: run_split2<12>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 13: run_split2<13>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 14: run_split2<14>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 15: run_split2<15>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        case 16: run_split2<16>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
+        default: run_split2<16>(q_down, e_down, rank, q_inj, e_inj, hc, K, rot, t, raw, s); break;
     }
 }
 

@@ -119,6 +119,21 @@ public:
     const float* streams_dev() const;
     cudaStream_t stream() const;
 
+    // ---- DFlash2 taps (q4_df2.hpp): after the hyper-connection read of each layer in `layers` (the mixed input of its attention, true domain) its rows are copied to a
+    // device buffer [rows][layers.size()][D].  Decode and verify-window forwards write their rows 0 .. N-1; a prompt chunk writes its rows of position >= set_tap_from()
+    // (at most max_rows, the last ones).  last_taps(): the positions the last forward left in the buffer (rows 0 .. n - 1).  Arm it before the first forward (graphs).
+    bool set_taps(const std::vector<int>& layers, int max_rows, std::string& err);
+    const float* taps_dev() const;
+    void set_tap_from(int pos);
+    void last_taps(int* pos0, int* n) const;
+    // the drafter's view of the target: the true-domain embedding rows of n <= 16 host token ids (out [n][D], tmp [n][D] scratch) and the lm_head logits of n <= 16
+    // true-domain rows (xr [n][D] scratch, lg [n][V]); both on stream s
+    bool embed_rows(const int* ids_host, int n, float* tmp, float* out, cudaStream_t s, std::string& err);
+    bool embed_one_stage(int id_host, cudaStream_t s, std::string& err);          // host-side staging (works for both device and host-resident embed_tokens)
+    void embed_one_staged(float* tmp, float* out, cudaStream_t s);                // CUDA-graph capturable decode of the staged row
+    void head_logits(const float* x, int n, float* xr, float* lg, cudaStream_t s);
+    void head_logits_dp4a(const float* x, int n, float* xr, int8_t* xq, float* xd, float* lg, cudaStream_t s);
+
     // test hook: named intermediates "L<il>.<tag>" of the last forward() when opt.capture: [N][width] floats
     const std::map<std::string, std::vector<float>>& captures() const { return cap_; }
     std::string profile_report(bool reset = true);

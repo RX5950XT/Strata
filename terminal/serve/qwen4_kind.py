@@ -20,7 +20,7 @@ from pathlib import Path
 ARCH = "qwen4exp_q4_lite"
 REFERENCE = "component:strata-q4-lite"
 #: run config keys this module turns into flags: removed from the config the generic start sees
-CONFIG_KEYS = ("qwen4_mtp", "qwen4_mtp_mode", "qwen4_loop")
+CONFIG_KEYS = ("qwen4_mtp", "qwen4_mtp_mode", "qwen4_df2", "qwen4_df2_mode", "qwen4_loop")
 SPLIT_MARK = "_qwen4_split"           # set on the copy the generic path gets, so it is not unpacked twice
 _PROBES: dict = {}
 
@@ -344,13 +344,24 @@ def strata_engine_args(cfg: dict, exe: str | None = None, *, announce: bool = Tr
     elif not qwen4_family.mtp_ready(build or qwen4_family.DEFAULT_BUILD, cfg.get("backend")):
         out = _without(out, ("--mtp", "--spec"))                        # an engine that does not take the draft layer: the flags never reach it (exit 2)
     elif not loop_on:
-        mtp = cfg.get(qwen4_family.MTP_CONFIG_KEY)                      # setup / the launcher keep the sidecar in the config key (not in "args": Control would read --mtp <folder> as Flash-Next's draft layer)
+        df2 = cfg.get(qwen4_family.DF2_CONFIG_KEY)
+        df2_mode = str(cfg.get(qwen4_family.DF2_MODE_KEY) or "off").lower()
+        df2_on = False
+        if df2 and df2_mode != "off" and "--df2" not in out:
+            if Path(str(df2)).is_file():
+                out = _without(out, ("--mtp", "--spec")) + ["--df2", str(df2)]
+                df2_on = True
+            elif announce:
+                print(f"[strata] Qwen4-35B-A3B: the DFlash2 drafter file {df2} is not there, so the model starts without it", flush=True)
+        elif "--df2" in out and df2_mode == "off":
+            out = _without(out, ("--df2",))
+        mtp = None if (df2_on or "--df2" in out) else cfg.get(qwen4_family.MTP_CONFIG_KEY)   # --df2 and --mtp are mutually exclusive
         if mtp and "--mtp" not in out and str(cfg.get(qwen4_family.MTP_MODE_KEY) or "auto").lower() != "off":
             if Path(str(mtp)).is_file():                                # the engine takes `--mtp <MTP.strata> --spec 2`; no --embed-host workaround (Q4-CORE #56)
                 out += qwen4_family.mtp_engine_args(mtp, cfg.get(qwen4_family.MTP_MODE_KEY) or "auto")
             elif announce:
                 print(f"[strata] Qwen4-35B-A3B: the draft layer file {mtp} is not there, so the model starts without it", flush=True)
-    if draft_layer_off(cfg):                                            # the draft layer is OFF: authoritative over the sidecar key and any --mtp / --spec an earlier On left in the arguments
+    if draft_layer_off(cfg) and str(cfg.get(qwen4_family.DF2_MODE_KEY) or "off").lower() == "off":     # the draft layer is OFF: authoritative over the sidecar key and any --mtp / --spec an earlier On left in the arguments
         out = _without(out, ("--mtp", "--spec", "--spec-min-p", "--batch-mtp"))
     if not cfg.get(qwen4_family.LOOP_CONFIG_KEY):                       # Loop is OFF (no key): no Loop flag of either spelling reaches the engine
         out = _without(out, qwen4_family.ALL_LOOP_FLAGS)

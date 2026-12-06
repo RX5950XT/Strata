@@ -454,6 +454,8 @@ MTP_MODES = ("auto", "on", "off")
 DEFAULT_MTP_MODE = "auto"
 MTP_MODE_KEY = "qwen4_mtp_mode"       # the run config's word next to the path: "auto" (also when absent) or "on"; no path = off
 MTP_CONFIG_KEY = "qwen4_mtp"          # the run config's path of the sidecar (serve turns it into the engine's flags; like Ling's `ling32_mtp`)
+DF2_MODE_KEY = "qwen4_df2_mode"       # DFlash2 block drafter: "on" / "off" (takes precedence over MTP when on)
+DF2_CONFIG_KEY = "qwen4_df2"          # path to the packed DFlash2 drafter (.pack)
 DEFAULT_VISION = True                 # pictures are in the default download set (the Vision shard)
 BACKENDS = ("cuda", "hip", "metal", "sycl")   # NVIDIA, AMD (discrete + Strix Halo), Apple and Intel Arc / Battlemage (SYCL)
 #: How each companion file is handed to the engine: {role: flag}.  PROVISIONAL, one table (CORE-API.md decides): the model is the engine's `--native` file like the other .strata families, the
@@ -482,7 +484,7 @@ ALL_LOOP_FLAGS = ENGINE_LOOP_FLAGS + STRATA_LOOP_ALIASES        # every Loop fla
 #: THE flags of `strata-q4-lite --serve` (SHIP, GATE-Q4-SERVE; any other flag exits 2): {flag: values taken}.  Aliases the engine accepts: --native = --model, --max-context = --max-ctx, --gpu = --device.
 STRATA_SERVE_FLAGS = {"--model": 1, "--native": 1, "--ple-gguf": 1, "--max-ctx": 1, "--max-context": 1, "--device": 1, "--gpu": 1, "--chunk": 1, "--max-tokens": 1, "--eos": 1,
                       "--vision": 1, "--vision-device": 1, "--vision-max-pixels": 1,
-                      "--vram-budget": 1, "--vram-reserve": 1, "--embed-host": 1, "--mtp": 1, "--spec": 1, "--loop-adapter": 1, "--loop-passes": 1, "--loop": 1, "--loop-file": 1, "--loop-coda": 1, "--kv": 1, "--parallel": 1, "--batch": 1, "--slots": 1}      # the Loop flags: only with a Loop ready for the build (serve strips them otherwise)
+                      "--vram-budget": 1, "--vram-reserve": 1, "--embed-host": 1, "--mtp": 1, "--df2": 1, "--spec": 1, "--loop-adapter": 1, "--loop-passes": 1, "--loop": 1, "--loop-file": 1, "--loop-coda": 1, "--kv": 1, "--parallel": 1, "--batch": 1, "--slots": 1}      # the Loop flags: only with a Loop ready for the build (serve strips them otherwise)
 #: `--kv` is in the table for when the host takes it, but passed ONLY when strata_kv_flag_ready() (KV_READY of the "strata" source); before that serve drops it with the usual one line (exit 2 otherwise)
 STRATA_SERVE_GATED = ("--kv", "--parallel", "--batch", "--slots", "--vision", "--vision-device", "--vision-max-pixels")
 #: the picture flags of the standalone engine (0.2.28): passed only when the table says vision AND `strata-q4-lite --features` says vision=1 (serve/qwen4_kind.engine_reads_pictures)

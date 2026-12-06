@@ -1,6 +1,7 @@
 // src/q4lite/q4_mtp.cu - see q4_mtp.hpp.  The MTP layer on plain fp32 weights (BF16 on file, widened at load), the routed experts through KEXP's kernels (the sidecar's own
 // Section 3 / 4, layer_base 0), the attention through q4_attn (own KV cache and indexer state), and the greedy speculative loop.
 #include "q4_mtp.hpp"
+#include "q4_df2.hpp"
 
 #include "q4_attn.hpp"
 #include "q4_glue.hpp"
@@ -832,37 +833,56 @@ void make_dist(const float* lg_in, int V, const SpecSampling& q, const std::vect
 
 
 // ------------------------------------------------------------------------------------------------ the decoder (CLI and serve)
-SpecDecoder::SpecDecoder(Q4Engine& e, Q4Mtp& m, int K) : eng_(e), mtp_(m), K_(K) {}
+SpecDecoder::SpecDecoder(Q4Engine& e, Q4Mtp& m, int K) : eng_(e), mtp_(&m), K_(K) {}
+SpecDecoder::SpecDecoder(Q4Engine& e, Q4Df2& d) : eng_(e), df2_(&d), K_(Q4Df2::kDrafts) {}
+
+void SpecDecoder::prompt_len(int T0) {
+    if (df2_) eng_.set_tap_from(std::max(0, T0 - Q4Df2::kRing));
+}
+
+bool SpecDecoder::df2_feed_last(std::string& err) {
+    int p0 = 0, n = 0;
+    eng_.last_taps(&p0, &n);
+    return df2_->context(eng_.taps_dev(), n, p0, err);
+}
 
 void SpecDecoder::reset() {
-    mtp_.reset();
+    if (df2_) { df2_->reset(); mtp_pos_ = 0; return; }
+    mtp_->reset();
     mtp_pos_ = 0;
 }
 
 void SpecDecoder::resume_at(int start) {
+    // DFlash2: the ring's slots carry their positions, so a rewind or a gap needs nothing (stale or missing rows are skipped; new rows overwrite their slots)
     // the drafter's KV pool keeps the old rows of positions < start (dense attention reads them); a gap (a few plain-decoded tokens) only costs draft quality, so nothing is cleared
     if (start == 0) reset();
     else mtp_pos_ = start;
 }
 
 bool SpecDecoder::chunk(const int* ids, int n, int done, int next_tok, std::string& err) {
+    if (df2_) { mtp_pos_ = done + n; return df2_feed_last(err); }
     std::vector<int> nt(n);
     for (int i = 0; i + 1 < n; ++i) nt[i] = ids[i + 1];
     nt[n - 1] = next_tok;
-    if (!mtp_.step(eng_.streams_dev(), nt.data(), n, done, nullptr, err)) return false;
+    if (!mtp_->step(eng_.streams_dev(), nt.data(), n, done, nullptr, err)) return false;
     mtp_pos_ = done + n;
     return true;
 }
 
 bool SpecDecoder::start(const int* ids, int n, int done, int first_tok, std::string& err) {
+    if (df2_) {
+        if (!df2_feed_last(err)) return false;
+        mtp_pos_ = done + n;
+        return df2_->draft(first_tok, done + n, K_, dr_, dconf_, err);
+    }
     std::vector<int> nt(n);
     for (int i = 0; i + 1 < n; ++i) nt[i] = ids[i + 1];
     nt[n - 1] = first_tok;
     int d1 = 0;
-    if (!mtp_.step(eng_.streams_dev(), nt.data(), n, done, &d1, err)) return false;
+    if (!mtp_->step(eng_.streams_dev(), nt.data(), n, done, &d1, err)) return false;
     mtp_pos_ = done + n;
-    if (!mtp_.spec_init(K_, err)) return false;
-    return mtp_.spec_prime(eng_.pos(), d1, dr_, err);
+    if (!mtp_->spec_init(K_, err)) return false;
+    return mtp_->spec_prime(eng_.pos(), d1, dr_, err);
 }
 
 void SpecDecoder::set_lookup(const LookupCfg& cfg, size_t capacity) {
@@ -873,11 +893,11 @@ void SpecDecoder::set_lookup(const LookupCfg& cfg, size_t capacity) {
 
 // every window size once: the first window of a size runs eagerly (kernel warm-up), the second captures the graphs, the third launches them
 bool SpecDecoder::warm(std::string& err) {
-    if (!hd_) return true;
-    if (!mtp_.spec_init(K_, err)) return false;
+    if (!hd_ || df2_) return true;
+    if (!mtp_->spec_init(K_, err)) return false;
     for (int pass = 0; pass < 3; ++pass) {
         eng_.reset();
-        mtp_.reset();
+        mtp_->reset();
         int rep[40];
         std::vector<int> tmp(16);
         for (int i = 0; i < 16; ++i) tmp[i] = 1000 + 37 * i;
@@ -887,18 +907,19 @@ bool SpecDecoder::warm(std::string& err) {
         for (int n = 2; n <= lk_.max_t; ++n) {
             if (!eng_.window_ok(n)) continue;
             if (!eng_.spec_launch(tmp.data(), n, err)) return false;
-            if (!mtp_.spec_enqueue_wait(eng_.spec_dev(), n, rep, err)) return false;
+            if (!mtp_->spec_enqueue_wait(eng_.spec_dev(), n, rep, err)) return false;
             eng_.spec_finish(std::max(1, std::min(rep[0], n)));
         }
     }
     eng_.reset();
-    mtp_.reset();
+    mtp_->reset();
     mtp_pos_ = 0;
     return true;
 }
 
 bool SpecDecoder::decode(std::vector<int>& seq, int& made, int limit, const SpecSampling& sp, std::mt19937_64& rng, const std::function<bool(int)>& emit,
                          const std::function<bool()>& cancelled, SpecStats* st, DecodeEnd& end, std::string& err) {
+    if (df2_) return decode_df2(seq, made, limit, sp, rng, emit, cancelled, st, end, err);
     using clk = std::chrono::steady_clock;
     const int K = K_, V = eng_.vocab();
     const bool sampled = force_host || sp.temperature > 0.0f || sp.has_penalty();
@@ -944,7 +965,7 @@ bool SpecDecoder::decode(std::vector<int>& seq, int& made, int limit, const Spec
         int keep = 1, next_tok = -1;
         if (!sampled) {
             if (!eng_.spec_launch(win, N, err)) return false;
-            if (!mtp_.spec_enqueue_wait(eng_.spec_dev(), N, rep, err)) return false;
+            if (!mtp_->spec_enqueue_wait(eng_.spec_dev(), N, rep, err)) return false;
             keep = rep[0];
             if (keep < 1 || keep > N) { err = "spec: bad accepted count " + std::to_string(keep); return false; }
             next_tok = rep[keep];   // the target's token of window row keep - 1
@@ -976,7 +997,7 @@ bool SpecDecoder::decode(std::vector<int>& seq, int& made, int limit, const Spec
                 next_tok = dist.draw(rng);
             }
             if (!eng_.spec_commit_keep(keep, next_tok, err)) return false;
-            if (!mtp_.spec_enqueue_wait(eng_.spec_dev(), N, rep, err)) return false;
+            if (!mtp_->spec_enqueue_wait(eng_.spec_dev(), N, rep, err)) return false;
         }
         eng_.spec_finish(keep);
         mtp_pos_ = eng_.pos();
@@ -992,6 +1013,120 @@ bool SpecDecoder::decode(std::vector<int>& seq, int& made, int limit, const Spec
             if (src != kSrcMtp) { st->ext_rounds++; st->ext_drafted += nd; st->ext_accepted += keep - 1; }
         }
         // the tokens of this round: the kept drafts, then the new pending one.  All of them are fed / pending in the engine (so they go to seq), emission stops at the limit or when emit says so.
+        int produced[17], np = 0;
+        for (int j = 0; j < keep - 1; ++j) produced[np++] = win[1 + j];
+        produced[np++] = next_tok;
+        for (int i = 0; i < np; ++i) seq.push_back(produced[i]);
+        bool stop = false;
+        for (int i = 0; i < np; ++i)
+            if (!stop && made < limit) {
+                ++made;
+                if (!emit(produced[i])) stop = true;
+            }
+        if (stop) { end = DecodeEnd::Stopped; return true; }
+    }
+    return true;
+}
+
+// DFlash2 rounds: window [pending token, the block's drafts] -> keep (greedy on the device, sampling on the host) -> the kept rows' taps into the drafter's context ->
+// the next block for the token that follows them.  Two host syncs a round (the keep, the drafts).
+bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const SpecSampling& sp, std::mt19937_64& rng, const std::function<bool(int)>& emit,
+                             const std::function<bool()>& cancelled, SpecStats* st, DecodeEnd& end, std::string& err) {
+    using clk = std::chrono::steady_clock;
+    const int V = eng_.vocab();
+    const bool sampled = force_host || sp.temperature > 0.0f || sp.has_penalty();
+    end = DecodeEnd::Done;
+    static const int max_w = [] { const char* e = std::getenv("STRATA_DF2_WINDOW"); const int v = e ? std::atoi(e) : Q4Df2::kRows; return std::max(2, std::min(Q4Df2::kRows, v)); }();
+    static const bool dyn_w = [] { const char* e = std::getenv("STRATA_DF2_DYN"); return !(e && e[0] == '0'); }();
+    static const float t_base = [] { const char* e = std::getenv("STRATA_DF2_TBASE"); return e ? static_cast<float>(std::atof(e)) : 12.0f; }();
+    static const float t_step = [] { const char* e = std::getenv("STRATA_DF2_TSTEP"); return e ? static_cast<float>(std::atof(e)) : 2.6f; }();
+    static const float conf_cal = [] { const char* e = std::getenv("STRATA_DF2_CAL"); return e ? static_cast<float>(std::atof(e)) : 0.90f; }();
+    int win[16], am[16], keep_h = 0;
+    std::vector<float> win_lg, copy;
+    std::vector<int> scratch, hist;
+    if (sampled) win_lg.resize(static_cast<size_t>(Q4Df2::kRows) * V);
+    Dist dist;
+    cudaStream_t es = eng_.stream();
+    while (made < limit) {
+        if (cancelled && cancelled()) { end = DecodeEnd::Cancel; return true; }
+        int N_avail = std::min(max_w, std::min(limit - made, eng_.opt.max_ctx - eng_.pos()));
+        while (N_avail >= 2 && !eng_.window_ok(N_avail)) --N_avail;
+        if (N_avail < 2) { end = DecodeEnd::NeedPlain; return true; }
+        int N = N_avail;
+        if (dyn_w && N_avail > 2) {
+            // Choose N from {2, 3, 4, 6, 8} (<= N_avail) maximising expected tok/ms using the selector's calibrated probabilities
+            static constexpr int kCands[] = {2, 3, 4, 6, 8};
+            float cum = 1.0f, ek[9];
+            ek[1] = 1.0f;
+            for (int n = 2; n <= N_avail; ++n) {
+                const float p = std::max(0.0f, std::min(1.0f, dconf_[n - 2] * conf_cal));
+                cum *= p;
+                ek[n] = ek[n - 1] + cum;
+            }
+            float best_rate = -1.0f;
+            int best_n = std::min(4, N_avail);
+            for (int c : kCands) {
+                if (c > N_avail || !eng_.window_ok(c)) continue;
+                const float rate = ek[c] / (t_base + t_step * static_cast<float>(c));
+                if (rate > best_rate) { best_rate = rate; best_n = c; }
+            }
+            N = best_n;
+        }
+        const auto t0 = clk::now();
+        const int p0 = eng_.pos();
+        win[0] = seq.back();
+        for (int j = 1; j < N; ++j) win[j] = dr_[j - 1];
+        const int nd = N - 1;
+        int keep = 1, next_tok = -1;
+        if (!sampled) {
+            if (!eng_.spec_launch(win, N, err)) return false;
+            const Q4Engine::SpecDev sd = eng_.spec_dev();
+            if (cudaMemcpyAsync(&keep_h, sd.keep, sizeof(int), cudaMemcpyDeviceToHost, es) != cudaSuccess ||
+                cudaMemcpyAsync(am, sd.am, N * sizeof(int), cudaMemcpyDeviceToHost, es) != cudaSuccess || cudaStreamSynchronize(es) != cudaSuccess) {
+                err = "df2: the window's result could not be read";
+                return false;
+            }
+            keep = keep_h;
+            if (keep < 1 || keep > N) { err = "spec: bad accepted count " + std::to_string(keep); return false; }
+            next_tok = am[keep - 1];
+        } else {
+            if (!eng_.spec_launch(win, N, err, true)) return false;
+            if (!eng_.spec_logits(win_lg.data(), N, err)) return false;
+            hist = seq;
+            for (int j = 0; j < nd; ++j) {
+                make_dist(win_lg.data() + static_cast<size_t>(j) * V, V, sp, hist, copy, scratch, dist);
+                const int d = win[1 + j];
+                const double u = std::uniform_real_distribution<double>(0, 1)(rng);
+                if (u < dist.prob_of(d)) { ++keep; hist.push_back(d); continue; }
+                next_tok = dist.draw(rng, d);
+                break;
+            }
+            if (next_tok < 0) {
+                make_dist(win_lg.data() + static_cast<size_t>(nd) * V, V, sp, hist, copy, scratch, dist);
+                next_tok = dist.draw(rng);
+            }
+            if (!eng_.spec_commit_keep(keep, next_tok, err)) return false;
+        }
+        eng_.spec_finish(keep);
+        if (st) {
+            for (int j = 0; j <= std::min(keep - 1, nd - 1); ++j) st->tried[j]++;
+            for (int j = 0; j < keep - 1; ++j) st->accepted[j]++;
+        }
+        // the kept rows' taps (rows 0 .. keep - 1 of the window, positions p0 ...) -> the context; the next block for next_tok at p0 + keep
+        const auto t1 = clk::now();
+        if (!df2_->context(eng_.taps_dev(), keep, p0, err)) return false;
+        if (!df2_->draft(next_tok, p0 + keep, max_w - 1, dr_, dconf_, err)) return false;
+        mtp_pos_ = eng_.pos();
+        if (st) {
+            ++st->rounds;
+            st->verify_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
+            st->mtp_ms += std::chrono::duration<double, std::milli>(clk::now() - t1).count();
+            st->tokens += keep;
+            st->width_sum += N;
+            st->src_rounds[kSrcMtp]++;
+            st->src_drafted[kSrcMtp] += nd;
+            st->src_accepted[kSrcMtp] += keep - 1;
+        }
         int produced[17], np = 0;
         for (int j = 0; j < keep - 1; ++j) produced[np++] = win[1 + j];
         produced[np++] = next_tok;

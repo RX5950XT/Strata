@@ -57,6 +57,7 @@ using namespace strata::q4lite;
 namespace {
 struct Opts {
     std::string model, ple, ids_csv, ids_file, jobs, out, capture_dir, mtp, prompts;
+    std::string df2;                    // --df2 PACK: the DFlash2 block drafter (q4_df2.hpp; terminal/tools/dflash2_pack.py of RadixArk/Qwen4-35B-A3B-Dflash2) instead of --mtp
     float temp = 0.0f, top_p = 1.0f; int top_k = 64; uint64_t seed = 0; bool mtp_screen = false;
     int mtp_vocab = 65536;
     int lookup_cons = 0;                // --lookup-cons N: consensus lookup (needs --lookup), a single occurrence needs an N-token match
@@ -173,6 +174,7 @@ bool parse_args(int argc, char** argv, Opts& o) {
         else if (a == "--bench-window") o.bench_win = next();
         else if (a == "--reps") o.reps = std::atoi(next());
         else if (a == "--mtp") o.mtp = next();
+        else if (a == "--df2") o.df2 = next();
         else if (a == "--spec") o.spec = std::atoi(next());
         else if (a == "--spec-eager") o.spec_eager = true;
         else if (a == "--spec-host") o.spec_host = true;   // the host-accept (sampling) cycle even for temperature 0: the test of the sampling path
@@ -283,6 +285,9 @@ int main(int argc, char** argv) {
     // the MTP drafter (203 MiB weights, 254 MiB experts, 147 MiB scratch + KV) and the graphs of its verify window are allocated AFTER the experts took the card: they come out of the reserve.
     // Measured on a 12 GB RTX 3060: 640 MiB ends with "spec: window graph instantiate: out of memory", 900 MiB runs.
     if (!o.mtp.empty() && o.vram_reserve_mb < 1000) o.vram_reserve_mb = 1000;
+    if (!o.df2.empty() && !o.mtp.empty()) { std::fprintf(stderr, "strata-q4-lite: --df2 and --mtp are two drafters: give one\n"); return 2; }
+    // the DFlash2 drafter: 540 MB of weights and codebooks, ~90 MB of taps and scratch, allocated after the experts took the card
+    if (!o.df2.empty() && o.vram_reserve_mb < 1000) o.vram_reserve_mb = 1000;
 #if defined(STRATA_USE_HIP)
     // HIP: the serve loop's speculative rounds (SpecDecoder) run on the verify-window GRAPHS, which are off by default on HIP (plain decode is faster without them while the shared expert forks a
     // second stream).  Without them window_ok() is false and every request decodes plain although the drafter is loaded (#7882: spec=mtp in INFO, no speed-up, no drafts).  With the drafter on, run
@@ -544,6 +549,15 @@ int main(int argc, char** argv) {
         if (o.mtp_screen && !mtp.load_screen(f, err)) { std::fprintf(stderr, "MTP screen: %s\n", err.c_str()); return 1; }
         std::printf("%s\n", mtp.report().c_str());
     }
+    Q4Df2 df2;
+    const bool use_df2 = !o.df2.empty();
+    if (use_df2) {
+        if (eng.slots() > 1) { std::fprintf(stderr, "DFlash2: --parallel is not supported with --df2\n"); return 2; }
+        if (!df2.load(o.df2, err) || !df2.bind(eng, err)) { std::fprintf(stderr, "DFlash2: %s\n", err.c_str()); return 1; }
+        std::printf("DFlash2: %s, %.0f MiB on the card, taps", o.df2.c_str(), df2.bytes() / 1048576.0);
+        for (int t : df2.target_layers()) std::printf(" %d", t + 1);
+        std::printf(" (block input)\n");
+    }
     if (!o.bench_win.empty()) {   // --bench-window N1,N2,..  [--reps R]: the cost of a graph verify window of N tokens (the greedy continuation of the first prompt, all accepted), in ms per window
         std::vector<int> ids = parse_ids(o.ids_csv);
         if (ids.empty() && !o.prompts.empty()) { std::ifstream pf(o.prompts); std::string line; if (std::getline(pf, line)) ids = parse_ids(line); }
@@ -626,6 +640,7 @@ int main(int argc, char** argv) {
         const size_t sl = sc.model_base.find_last_of("/\\");
         if (sl != std::string::npos) sc.model_base = sc.model_base.substr(sl + 1);
         for (char& ch : sc.model_base) if (ch == ' ') ch = '_';
+        if (use_df2) sc.df2 = &df2;
         if (use_mtp) { sc.mtp = &mtp; sc.spec_k = std::min(8, std::max(1, o.spec)); sc.lookup.min_match = o.lookup; sc.lookup.max_t = o.lookup_max_t; sc.lookup.digit0 = o.num_digit0; sc.lookup.cons_single = o.lookup_cons; sc.lookup.mtp_tau = o.mtp_conf; if (o.mtp_conf > 0.0f) sc.lookup.max_t = std::max(sc.lookup.max_t, sc.spec_k + 1); }
         sc.slots = eng.slots();
         sc.n_embd = model.cfg.D;
@@ -697,6 +712,62 @@ int main(int argc, char** argv) {
                 std::printf("\n");
                 if (eo.profile) std::printf("decode profile:\n%s", eng.profile_report(true).c_str());
             }
+            if (use_df2) {   // the DFlash2 cycle (SpecDecoder) on the same prompt: greedy, compared with the plain ids
+                SpecStats st;
+                SpecDecoder dec(eng, df2);
+                eng.reset();
+                dec.reset();
+                dec.prompt_len(static_cast<int>(ids.size()));
+                const auto u0 = std::chrono::steady_clock::now();
+                int c0 = -1;
+                size_t dn = 0;
+                while (dn < ids.size()) {
+                    const int n = static_cast<int>(std::min<size_t>(o.max_tokens, ids.size() - dn));
+                    const bool last = dn + n == ids.size();
+                    if (!last) eng.hint_next(ids.data() + dn + n, static_cast<int>(std::min<size_t>(o.max_tokens, ids.size() - dn - n)));
+                    if (!eng.forward(ids.data() + dn, n, last ? 1 : 0, nullptr, err, last ? &c0 : nullptr)) { std::fprintf(stderr, "forward: %s\n", err.c_str()); return 1; }
+                    if (!last && !dec.chunk(ids.data() + dn, n, static_cast<int>(dn), ids[dn + n], err)) { std::fprintf(stderr, "df2: %s\n", err.c_str()); return 1; }
+                    if (last && !dec.start(ids.data() + dn, n, static_cast<int>(dn), c0, err)) { std::fprintf(stderr, "df2: %s\n", err.c_str()); return 1; }
+                    dn += n;
+                }
+                const double pf2 = std::chrono::duration<double>(std::chrono::steady_clock::now() - u0).count();
+                const auto u1 = std::chrono::steady_clock::now();
+                std::vector<int> seq(ids.begin(), ids.end());
+                seq.push_back(c0);
+                sout.assign(1, c0);
+                int made = 1;
+                SpecSampling spz;
+                std::mt19937_64 rng(1);
+                SpecDecoder::DecodeEnd end = SpecDecoder::DecodeEnd::Done;
+                if (!dec.decode(seq, made, o.gen, spz, rng, [&](int t) { sout.push_back(t); return true; }, nullptr, &st, end, err)) { std::fprintf(stderr, "df2: %s\n", err.c_str()); return 1; }
+                while (static_cast<int>(sout.size()) < o.gen) {   // no room for a window: plain steps
+                    int nxt = -1;
+                    if (!eng.forward(&seq.back(), 1, 1, nullptr, err, &nxt)) { std::fprintf(stderr, "forward: %s\n", err.c_str()); return 1; }
+                    seq.push_back(nxt);
+                    sout.push_back(nxt);
+                }
+                const double dd = std::chrono::duration<double>(std::chrono::steady_clock::now() - u1).count();
+                size_t fd = 0;
+                while (fd < out.size() && fd < sout.size() && out[fd] == sout[fd]) ++fd;
+                const bool same = out == sout;
+                std::printf("  df2: %d tokens, %ld rounds (%.2f tok/round), decode %.2f s (%.2f tok/s; verify %.1f ms/round, draft %.1f ms/round), prefill %.2f s -> %s",
+                            o.gen, st.rounds, st.rounds ? double(st.tokens) / st.rounds : 0.0, dd, (o.gen - 1) / std::max(1e-9, dd), st.rounds ? st.verify_ms / st.rounds : 0.0,
+                            st.rounds ? st.mtp_ms / st.rounds : 0.0, pf2, same ? "IDENTICAL" : "DIFFERENT");
+                if (!same) std::printf(" (first difference at token %zu: plain %d, spec %d)", fd, fd < out.size() ? out[fd] : -1, fd < sout.size() ? sout[fd] : -1);
+                std::printf("\n  acceptance per step:");
+                for (int j = 0; j < Q4Df2::kDrafts; ++j) std::printf(" %.2f", st.tried[j] ? double(st.accepted[j]) / st.tried[j] : 0.0);
+                std::printf("\n");
+                ++n_run;
+                n_same += same;
+                sum_plain_ms += dg * 1000.0;
+                plain_toks += o.gen - 1;
+                sum_spec_ms += dd * 1000.0;
+                spec_toks += o.gen - 1;
+                tot.rounds += st.rounds;
+                tot.emitted += st.tokens;
+                std::fflush(stdout);
+                continue;
+            }
             if (!use_mtp) continue;
             SpecStats st;
             if (eo.profile) eng.profile_report(true);
@@ -736,6 +807,8 @@ int main(int argc, char** argv) {
             tot.emitted += st.emitted - 1;
             std::fflush(stdout);
         }
+        if (use_df2) std::printf("SUMMARY df2: %d / %d prompts identical; plain %.2f tok/s, df2 %.2f tok/s (x%.2f); %.2f tokens/round\n", n_same, n_run, plain_toks / std::max(1e-9, sum_plain_ms / 1000.0),
+                                 spec_toks / std::max(1e-9, sum_spec_ms / 1000.0), (spec_toks / std::max(1e-9, sum_spec_ms)) / (plain_toks / std::max(1e-9, sum_plain_ms)), tot.rounds ? double(tot.emitted) / tot.rounds : 0.0);
         if (use_mtp) {
             std::printf("SUMMARY: %d / %d prompts identical; plain %.2f tok/s, spec K=%d %.2f tok/s (x%.2f); %.2f tokens/round; acceptance per step:", n_same, n_run, plain_toks / std::max(1e-9, sum_plain_ms / 1000.0),
                         o.spec, spec_toks / std::max(1e-9, sum_spec_ms / 1000.0), (spec_toks / std::max(1e-9, sum_spec_ms)) / (plain_toks / std::max(1e-9, sum_plain_ms)),

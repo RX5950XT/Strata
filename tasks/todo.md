@@ -1,8 +1,17 @@
+# q4-lite 移植 DFlash2（12/06，分支 `feat/q4lite-dflash2`，已完成並部署）
+
+- [x] 草稿模型 RadixArk/Qwen4-35B-A3B-Dflash2 下載到 `models/qwen4-dflash2/`，`dflash2_pack.py` 打成 `qwen4-dflash2-q8.pack`（539 MB，卡上 557 MiB）。
+- [x] 引擎與驗證提速（`q4_gemv.cu`, `q4_hc.cu`, `q4_moe.cu`, `q4_engine.cu`）：GDN S6_K 寬視窗 kernel（`k_s6_nt`，6.87→4.63 ms）、HC 前半融合＋後半 unfused（省 ~2.1 ms）、預建 S1.5 LUT＋多 tile `k_gemv`（13.64→11.08 ms）；`k_grouped` 在 N≤8 實測較慢已關閉，N=1 預設路徑不動。
+- [x] 草稿器提速與自適應視窗（`q4_df2.cu`, `q4_mtp.cu`）：BF16 Ring KV＋KV-head 共享 Split-K Attention（2.73→0.41 ms）、`int2` Q8_0 `__dp4a` GEMM、草稿專用 `head_logits_dp4a`、支援 host-embed 的草稿 CUDA Graph（草稿 8.4→3.5–4.0 ms/輪）；依 `dconf_` 動態挑選視窗寬度 `{2,3,4,6,8}`。
+- [x] 5060 Ti 單卡實測（Compact, int8 KV, PLE 鎖系統記憶體 10.7 GiB）：4K 88.8→96.5 tok/s（x1.09–1.17）、中文 82.9→99.1（x1.20）、英文 82.2→106.6（x1.30）、程式碼 83.0→146.2（x1.76，IDENTICAL）、64K 73.6→80.3（x1.09，IDENTICAL）。
+- [x] 雙架構（`sm_86;sm_120`）編譯並裝到 `engine-local/q4lite/strata-q4-lite.exe`；`qwen4_family.py`/`qwen4_kind.py`/`panel.py` 支援 `qwen4_df2`/`qwen4_df2_mode` 與 `--df2`（Compact 預設開、Balanced 預設關），127 項 Qwen4 pytest 全過，經 `server.py` 真機端到端實答通過（中文 73.3 含冷啟動、程式碼 169.4 tok/s）。
+- [ ] 未做：HIP／SYCL／Metal 未編譯；尚未併進 `main` 或 push。
+
 # 上游 0.2.28 合併＋SC117 Qwen4-35B-A3B 去拒答版＋提速（12/06，分支 `merge/upstream-0.2.28`）
 
 - [x] 合併上游 0.2.28（Qwen4-35B-A3B、`strata-q4-lite`），Inkling 引擎留 fork 版。`build-q4lite.bat` 編 sm_86+sm_120，裝在 `engine-local/q4lite/`（舊版 `old-0.1.75.2.exe` 只在 scratchpad）。
 - [x] 模型在 `models/qwen4-sc117-strata/`（Compact／Balanced／PLE／MTP／Vision，SHA256 全對）；tokenizer 用 `setup.qwen4_tokenizer_dir` 轉到 `pack/tokenizer`（server 要 `vocab.json`）。面板設定 `configs/strata-qwen4-35b-a3b-{compact,balanced}-abliterated.json`：200K、int8 KV、看圖 CPU、`env STRATA_Q4_D_HC=0`、MTP 預設關。
-- [x] 提速（5060 Ti 單卡、Compact，背景有遊戲占 GPU，交錯 A/B）：`STRATA_Q4_D_HC=0`（hyper-connection 改三段式）解碼 67.2→70.8，輸出相同；MTP 讀 prompt 改 TF32 tensor core＋專家走 tensor-core grouped（`q4_mtp.cu`，`STRATA_Q4_MTP_TF32/TC=0` 可關），MTP 讀 prompt 額外時間 +25～32% → +8%。試過沒效、已撤回：專家查表改全域、`Q4_RB=4`、`STRATA_Q4_FUSED`、PDL、chunk 1024～4096。
+- [x] 提速（5060 Ti 單卡、Compact，背景有遊戲占 GPU，交錯 A/B）：`STRATA_Q4_D_HC=0`（hyper-connection 改三段式）解碼 67.2→70.8，輸出相同；MTP 讀 prompt 改 TF32 tensor core＋專家走 tensor-core grouped（`q4_mtp.cu`，`STRATA_Q4_MTP_TF32/TC=0` 可關），MTP 讀 prompt 額外時間 +25～32% → +8%。試過沒效、已撤回：專家查表改全域、`Q4_RB=4`、`STRATA_Q4_FUSED`、PDL、chunk 1024～4096、專家啟用值改 int8（dp4a，只省約 2%）。關掉遊戲後 4K 解碼 83 tok/s。
 - [x] 最終（開 MTP 載入、266K 上限）：讀 prompt 4K/64K/128K/256K = 1,773／1,677／1,532／1,358 tok/s；解碼不投機 70.2／67.9／61.2／47.4、投機 62.4／80.0／53.9／38.4。256K 不載 MTP：1,326 tok/s、解碼 54.8（專家 99.9% 在卡上；載 MTP 時 KV 擠掉專家只剩 87.6%）。理論上限：解碼約 178（短）／157（256K）tok/s，讀 prompt 約 2 萬 tok/s。
 - [x] server 實測（面板→server.py）：中文短答 MTP 開 40 / 關 61.5 tok/s（猜中率 30%），所以設定改預設關 MTP；26K 字藏密碼答對。面板修：`/status` 帶 API key、done 行用自身 tok/s、Qwen4 從 `/v1/status` 讀 prompt 速度。
 - [ ] 既有問題（新舊引擎都有）：同一提示的貪婪輸出偶爾隔次不同；投機解碼與不投機在 4K 第 17 字、128K 第 123 字分岔。ncu 需管理員權限（效能計數器登錄檔設定似已失效）。HIP／SYCL／Metal 沒編。

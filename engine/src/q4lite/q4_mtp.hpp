@@ -26,6 +26,8 @@
 
 namespace strata::q4lite {
 
+class Q4Df2;
+
 struct SpecStats {
     int K = 0;
     long rounds = 0;
@@ -112,6 +114,10 @@ class SpecDecoder {
 public:
     enum class DecodeEnd { Done, Stopped, Cancel, NeedPlain };
     SpecDecoder(Q4Engine& e, Q4Mtp& m, int K);
+    // the DFlash2 block drafter (q4_df2.hpp) instead of the MTP chain: windows of up to 8 (the anchor + 7 drafts).  No host draft sources with it.
+    SpecDecoder(Q4Engine& e, Q4Df2& d);
+    // the prompt that follows has T0 tokens: the drafter's context needs only its last rows (the window), so the engine taps only those (DFlash2; no-op for MTP)
+    void prompt_len(int T0);
     bool force_host = false;               // the host-accept cycle even for greedy requests (tests)
     void reset();                          // the engine was reset: the drafter starts empty
     void resume_at(int start);             // a request resumes at position `start` of the resident state: keeps the drafter when it covers exactly that, else resets it
@@ -127,8 +133,12 @@ public:
     bool warm(std::string& err);
 private:
     Q4Engine& eng_;
-    Q4Mtp& mtp_;
+    Q4Mtp* mtp_ = nullptr;
+    Q4Df2* df2_ = nullptr;
     int K_;
+    bool df2_feed_last(std::string& err);   // the rows the engine's last forward tapped -> the DFlash2 context
+    bool decode_df2(std::vector<int>& seq, int& made, int limit, const SpecSampling& sp, std::mt19937_64& rng, const std::function<bool(int)>& emit,
+                    const std::function<bool()>& cancelled, SpecStats* st, DecodeEnd& end, std::string& err);
     int dr_[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     float dconf_[8] = {1, 1, 1, 1, 1, 1, 1, 1};   // the draft head's top-1 probability of each draft of the next window
     int mtp_pos_ = 0;
