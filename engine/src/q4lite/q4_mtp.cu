@@ -835,6 +835,7 @@ void make_dist(const float* lg_in, int V, const SpecSampling& q, const std::vect
 // ------------------------------------------------------------------------------------------------ the decoder (CLI and serve)
 SpecDecoder::SpecDecoder(Q4Engine& e, Q4Mtp& m, int K) : eng_(e), mtp_(&m), K_(K) {}
 SpecDecoder::SpecDecoder(Q4Engine& e, Q4Df2& d) : eng_(e), df2_(&d), K_(Q4Df2::kDrafts) {}
+SpecDecoder::~SpecDecoder() { if (lg_pin_) cudaFreeHost(lg_pin_); }
 
 void SpecDecoder::prompt_len(int T0) {
     if (df2_) eng_.set_tap_from(std::max(0, T0 - Q4Df2::kRing));
@@ -1047,19 +1048,74 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
     // the measured times are used only once they are this far above the model (experts read from RAM at a long context: Balanced 128K 31 -> 53 tok/s);
     // near the model they are noise that shrinks the windows (Compact: 115 -> 98 tok/s on short prompts, 94 -> 79 at 128K when they were always used)
     static const float meas_min = [] { const char* e = std::getenv("STRATA_DF2_MEASURE_MIN"); return e ? static_cast<float>(std::atof(e)) : 1.6f; }();
+    // STRATA_DF2_PLAIN (default 1): when the measured costs are in use and no window is expected to beat a plain step, take plain one-token steps
+    // (their taps still go into the drafter's context) for kPlainRun tokens, then draft once and choose again.  Compact at 200K: a window of 2 costs ~32 ms for
+    // 1.8 tokens, a plain step ~17 ms for one.
+    static const bool plain_fb = [] { const char* e = std::getenv("STRATA_DF2_PLAIN"); return !(e && e[0] == '0'); }();
+    constexpr int kPlainRun = 16, kPlainProbe = 4;
+    // STRATA_DF2_CHAIN (default 1): the drafter's context and draft of a round go as one graph; greedy rounds enqueue it right behind the verify window
+    // (keep and the next token read on the device), so a round has one host sync instead of two.  0: the separate context() and draft() calls.
+    static const bool chain = [] { const char* e = std::getenv("STRATA_DF2_CHAIN"); return !(e && e[0] == '0'); }();
+    float plain_ms = 0.0f;
+    int plain_left = 0, plain_seen = 0;
+    bool probed = false;
+    std::vector<float> plg;
     int win[16], am[16], keep_h = 0;
     std::vector<float> win_lg, copy;
     std::vector<int> scratch, hist;
-    if (sampled) win_lg.resize(static_cast<size_t>(Q4Df2::kRows) * V);
+    float* lgw = nullptr;   // the window's logits on the host
+    if (sampled) {
+        const size_t need = static_cast<size_t>(Q4Df2::kRows) * V;
+        if (lg_pin_n_ < need) {
+            if (lg_pin_) cudaFreeHost(lg_pin_);
+            lg_pin_ = nullptr;
+            lg_pin_n_ = 0;
+            if (cudaMallocHost(reinterpret_cast<void**>(&lg_pin_), need * sizeof(float)) == cudaSuccess) lg_pin_n_ = need;
+            else lg_pin_ = nullptr;
+        }
+        if (lg_pin_) lgw = lg_pin_;
+        else { win_lg.resize(need); lgw = win_lg.data(); }   // no pinned memory to spare: the pageable copy
+    }
     std::fill(std::begin(df2_ms_), std::end(df2_ms_), 0.0f);   // each decode measures its own costs (the context length moves them)
     std::fill(std::begin(df2_seen_), std::end(df2_seen_), 0);
     Dist dist;
     cudaStream_t es = eng_.stream();
+    // the tokens of a round (or a plain step) -> seq, then emitted up to the limit; true = emit asked to stop
+    auto give = [&](const int* produced, int np) {
+        for (int i = 0; i < np; ++i) seq.push_back(produced[i]);
+        bool stop = false;
+        for (int i = 0; i < np; ++i)
+            if (!stop && made < limit) {
+                ++made;
+                if (!emit(produced[i])) stop = true;
+            }
+        return stop;
+    };
     while (made < limit) {
         if (cancelled && cancelled()) { end = DecodeEnd::Cancel; return true; }
         int N_avail = std::min(max_w, std::min(limit - made, eng_.opt.max_ctx - eng_.pos()));
         while (N_avail >= 2 && !eng_.window_ok(N_avail)) --N_avail;
         if (N_avail < 2) { end = DecodeEnd::NeedPlain; return true; }
+        if (plain_left > 0) {   // a plain step: the pending token in, one token out; its taps feed the drafter
+            const auto t0 = clk::now();
+            const int p0 = eng_.pos();
+            int nxt = -1;
+            if (!sampled) {
+                if (!eng_.forward(&seq.back(), 1, 1, nullptr, err, &nxt)) return false;
+            } else {
+                if (!eng_.forward(&seq.back(), 1, 1, &plg, err)) return false;
+                make_dist(plg.data(), V, sp, seq, copy, scratch, dist);
+                nxt = dist.draw(rng);
+            }
+            if (!df2_->context(eng_.taps_dev(), 1, p0, err)) return false;
+            const float ms = static_cast<float>(std::chrono::duration<double, std::milli>(clk::now() - t0).count());
+            if (plain_seen++ > 0) plain_ms = plain_ms > 0.0f ? (ms < 2.5f * plain_ms ? 0.85f * plain_ms + 0.15f * ms : plain_ms) : ms;   // the first may capture a graph
+            if (--plain_left == 0 && !df2_->draft(nxt, eng_.pos(), max_w - 1, dr_, dconf_, err)) return false;   // drafts for the next choice
+            mtp_pos_ = eng_.pos();
+            if (st) { st->plain_steps++; st->verify_ms += ms; }
+            if (give(&nxt, 1)) { end = DecodeEnd::Stopped; return true; }
+            continue;
+        }
         int N = N_avail;
         if (dyn_w && N_avail > 2) {
             // Choose N from {2, 3, 4, 6, 8} (<= N_avail) maximising expected tok/ms using the selector's calibrated probabilities
@@ -1089,8 +1145,18 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
                 if (rate > best_rate) { best_rate = rate; best_n = c; }
             }
             N = best_n;
+            if (plain_fb && use_ms && !probed) {   // the costs moved away from the model: time a few plain steps once
+                probed = true;
+                plain_left = kPlainProbe;
+                continue;
+            }
+            if (plain_fb && use_ms && plain_ms > 0.0f && best_rate * plain_ms < 0.95f) {   // no window beats a plain step (by 5 %: noise does not flip it)
+                plain_left = kPlainRun;
+                continue;
+            }
         }
         const auto t0 = clk::now();
+        const long builds0 = df2_->graph_builds;
         const int p0 = eng_.pos();
         win[0] = seq.back();
         for (int j = 1; j < N; ++j) win[j] = dr_[j - 1];
@@ -1099,6 +1165,7 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
         if (!sampled) {
             if (!eng_.spec_launch(win, N, err)) return false;
             const Q4Engine::SpecDev sd = eng_.spec_dev();
+            if (chain && !df2_->chain_dev(eng_.taps_dev(), sd.keep, sd.am, p0, max_w - 1, err)) return false;
             if (cudaMemcpyAsync(&keep_h, sd.keep, sizeof(int), cudaMemcpyDeviceToHost, es) != cudaSuccess ||
                 cudaMemcpyAsync(am, sd.am, N * sizeof(int), cudaMemcpyDeviceToHost, es) != cudaSuccess || cudaStreamSynchronize(es) != cudaSuccess) {
                 err = "df2: the window's result could not be read";
@@ -1109,10 +1176,10 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
             next_tok = am[keep - 1];
         } else {
             if (!eng_.spec_launch(win, N, err, true)) return false;
-            if (!eng_.spec_logits(win_lg.data(), N, err)) return false;
+            if (!eng_.spec_logits(lgw, N, err)) return false;
             hist = seq;
             for (int j = 0; j < nd; ++j) {
-                make_dist(win_lg.data() + static_cast<size_t>(j) * V, V, sp, hist, copy, scratch, dist);
+                make_dist(lgw + static_cast<size_t>(j) * V, V, sp, hist, copy, scratch, dist);
                 const int d = win[1 + j];
                 const double u = std::uniform_real_distribution<double>(0, 1)(rng);
                 if (u < dist.prob_of(d)) { ++keep; hist.push_back(d); continue; }
@@ -1120,7 +1187,7 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
                 break;
             }
             if (next_tok < 0) {
-                make_dist(win_lg.data() + static_cast<size_t>(nd) * V, V, sp, hist, copy, scratch, dist);
+                make_dist(lgw + static_cast<size_t>(nd) * V, V, sp, hist, copy, scratch, dist);
                 next_tok = dist.draw(rng);
             }
             if (!eng_.spec_commit_keep(keep, next_tok, err)) return false;
@@ -1132,10 +1199,20 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
         }
         // the kept rows' taps (rows 0 .. keep - 1 of the window, positions p0 ...) -> the context; the next block for next_tok at p0 + keep
         const auto t1 = clk::now();
-        if (!df2_->context(eng_.taps_dev(), keep, p0, err)) return false;
-        if (!df2_->draft(next_tok, p0 + keep, max_w - 1, dr_, dconf_, err)) return false;
+        if (chain) {
+            if (sampled && (!df2_->chain_host(eng_.taps_dev(), keep, next_tok, p0, max_w - 1, err) || cudaStreamSynchronize(es) != cudaSuccess)) {
+                if (err.empty()) err = "df2: the round's draft failed";
+                return false;
+            }
+            df2_->chain_take(keep, p0, max_w - 1, dr_, dconf_);
+        } else {
+            if (!df2_->context(eng_.taps_dev(), keep, p0, err)) return false;
+            if (!df2_->draft(next_tok, p0 + keep, max_w - 1, dr_, dconf_, err)) return false;
+        }
         mtp_pos_ = eng_.pos();
-        if (measured && dyn_w && df2_seen_[N]++ > 0) {   // a sample far off the estimate (a graph capture, a swap of experts, the host busy) is dropped
+        // the first two rounds of a size (the engine's eager warm-up and graph capture) and rounds that built a drafter graph are not samples;
+        // a sample far off the estimate (a swap of experts, the host busy) is dropped
+        if (measured && dyn_w && df2_seen_[N]++ > 1 && df2_->graph_builds == builds0) {
             const float ms = static_cast<float>(std::chrono::duration<double, std::milli>(clk::now() - t0).count());
             if (df2_ms_[N] <= 0.0f) df2_ms_[N] = ms < 2.5f * (t_base + t_step * static_cast<float>(N)) * 2.0f ? ms : 0.0f;
             else if (ms < 2.5f * df2_ms_[N]) df2_ms_[N] = 0.85f * df2_ms_[N] + 0.15f * ms;
@@ -1153,14 +1230,7 @@ bool SpecDecoder::decode_df2(std::vector<int>& seq, int& made, int limit, const 
         int produced[17], np = 0;
         for (int j = 0; j < keep - 1; ++j) produced[np++] = win[1 + j];
         produced[np++] = next_tok;
-        for (int i = 0; i < np; ++i) seq.push_back(produced[i]);
-        bool stop = false;
-        for (int i = 0; i < np; ++i)
-            if (!stop && made < limit) {
-                ++made;
-                if (!emit(produced[i])) stop = true;
-            }
-        if (stop) { end = DecodeEnd::Stopped; return true; }
+        if (give(produced, np)) { end = DecodeEnd::Stopped; return true; }
     }
     return true;
 }

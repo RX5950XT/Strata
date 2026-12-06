@@ -1257,6 +1257,12 @@ void Q4Engine::embed_one_staged(float* tmp, float* out, cudaStream_t s) {
     L::fwht128(tmp, out, 1, c.D, s);
 }
 
+void Q4Engine::embed_one_dev(const int* d_id, float* tmp, float* out, cudaStream_t s) {
+    const Q4Cfg& c = m_->cfg;
+    L::embed_s8k(m_->embed.p ? m_->embed.p : m_->h_embed, c.D, d_id, 1, tmp, s);
+    L::fwht128(tmp, out, 1, c.D, s);
+}
+
 void Q4Engine::head_logits(const float* x, int n, float* xr, float* lg, cudaStream_t s) {
     const Q4Cfg& c = m_->cfg;
     L::fwht128(x, xr, n, c.D, s);

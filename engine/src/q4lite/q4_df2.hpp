@@ -48,12 +48,21 @@ public:
     // the block for `anchor` at position `pos` (all positions < pos committed): ndraft <= 7 drafts (and the selector's probability of each)
     bool draft(int anchor, int pos, int ndraft, int* drafts, float* probs, std::string& err);
     int ctx_hi() const;                               // one past the highest committed position fed (0 after reset)
+    // one round of drafter work after a verify window, as one graph: the kept rows of the window's taps (rows 0 .. keep - 1, positions pos0 ...) into
+    // the context, then the block for the next token at pos0 + keep.  chain_dev: keep and that token come from the device (the window's keep and argmax
+    // rows: greedy, no host sync between the verify and the draft); chain_host: from the host (sampling).  Both only enqueue, with the copy of the drafts
+    // to the host; chain_take reads them after the stream has synchronized.  The plain context() / draft() calls stay for the other paths.
+    bool chain_dev(const float* taps_dev, const int* d_keep, const int* d_am, int pos0, int ndraft, std::string& err);
+    bool chain_host(const float* taps_dev, int keep, int anchor, int pos0, int ndraft, std::string& err);
+    void chain_take(int keep, int pos0, int ndraft, int* drafts, float* probs);
 
     uint64_t bytes() const;                           // device bytes held
     double ms_ctx = 0, ms_draft = 0;
     long rounds = 0, ctx_rows = 0;
+    long graph_builds = 0;                            // eager warm-ups and captures of the drafter's graphs so far (a round with one is not a fair time sample)
 
 private:
+    bool chain_launch(const float* taps_dev, int ndraft, std::string& err);
     struct Impl;
     std::unique_ptr<Impl> p_;
 };

@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <sstream>
 
@@ -240,6 +241,7 @@ __global__ void __launch_bounds__(128) k_norm_rope(const float* in, int nh, cons
 // ring writes of n context rows: K/V [n][nkv][128] -> BF16 ring [nkv][kRing][128] at slot pos % kRing
 __global__ void k_ring_write(const float* __restrict__ k, const float* __restrict__ v, const int* __restrict__ pos, int nkv, __nv_bfloat16* __restrict__ kr, __nv_bfloat16* __restrict__ vr) {
     const int r = blockIdx.y, hh = blockIdx.x, d = threadIdx.x;
+    if (pos[r] < 0) return;   // a masked row of a chained round (rows >= keep)
     const int slot = pos[r] % Q4Df2::kRing;
     const size_t src = (static_cast<size_t>(r) * nkv + hh) * kHD + d, dst = (static_cast<size_t>(hh) * Q4Df2::kRing + slot) * kHD + d;
     kr[dst] = __float2bfloat16(k[src]);
@@ -247,7 +249,21 @@ __global__ void k_ring_write(const float* __restrict__ k, const float* __restric
 }
 __global__ void k_ring_tags(const int* __restrict__ pos, int n, int* __restrict__ tag) {
     const int r = blockIdx.x * blockDim.x + threadIdx.x;
-    if (r < n) tag[pos[r] % Q4Df2::kRing] = pos[r];
+    if (r < n && pos[r] >= 0) tag[pos[r] % Q4Df2::kRing] = pos[r];
+}
+// a chained round's parameters from the verify window on the device: meta = {anchor, pos, n (= keep), pos0}
+__global__ void k_round_meta(const int* __restrict__ keep, const int* __restrict__ am, int p0, int rows, int* __restrict__ meta) {
+    if (threadIdx.x != 0) return;
+    const int k = max(1, min(keep[0], rows));
+    meta[0] = am[k - 1];
+    meta[1] = p0 + k;
+    meta[2] = k;
+    meta[3] = p0;
+}
+// the context positions of a chained round: rows < meta[2] at meta[3] + i, the others masked (-1)
+__global__ void k_ctx_pos(int* __restrict__ p, const int* __restrict__ meta, int rows) {
+    const int i = threadIdx.x;
+    if (i < rows) p[i] = i < meta[2] ? meta[3] + i : -1;
 }
 __global__ void k_iota(int* p, int v0, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -589,6 +605,9 @@ struct Q4Df2::Impl {
     bool use_dp4a = true, use_head_dp4a = true, use_graph = true;
     cudaGraphExec_t draft_g = nullptr;
     int draft_g_nd = 0, draft_g_state = 0;   // 0: warmup, 1: capture, 2: launch
+    cudaGraphExec_t chain_g = nullptr;       // chained rounds: context (kRows masked rows) + draft in one graph
+    int chain_g_nd = 0, chain_g_state = 0;
+    const float* chain_taps = nullptr;
 
     template <typename T>
     bool dalloc(T** p, size_t count, std::string& err) {
@@ -620,7 +639,30 @@ struct Q4Df2::Impl {
             k_gemm_q8<8><<<grid, 128, 0, st>>>(m.q, m.d, m.rows, m.cols, x, n, y, m.rows);
         }
     }
+    // m rows of taps at the positions in c_pos (already set; a negative position is a masked row) -> the ring
+    void ctx_body(const float* taps_dev, int m, cudaStream_t st) const {
+        gemm(fc, taps_dev, m, c_fc, st);
+        k_rms<<<m, 256, 0, st>>>(c_fc, H, hidden_norm, eps, c_h);
+        if (use_dp4a) quant_x(c_h, m, H, st);
+        for (int l = 0; l < L; ++l) {
+            const Layer& y = layers[l];
+            if (use_dp4a) {
+                gemm_q(y.k, m, c_k, st);
+                gemm_q(y.v, m, c_v, st);
+            } else {
+                gemm(y.k, c_h, m, c_k, st);
+                gemm(y.v, c_h, m, c_v, st);
+            }
+            k_norm_rope<<<dim3(NKV, m), kHD, 0, st>>>(c_k, NKV, y.k_norm, eps, c_pos, inv_freq, c_k);
+            k_ring_write<<<dim3(NKV, m), kHD, 0, st>>>(c_k, c_v, c_pos, NKV, kr[l], vr[l]);
+        }
+        k_ring_tags<<<(m + 127) / 128, 128, 0, st>>>(c_pos, m, tag);
+    }
+    void draft_body(cudaStream_t st, int ndraft, bool dev_embed);
+    bool run_graph(cudaGraphExec_t& g, int& g_nd, int& g_state, int ndraft, const std::function<void(cudaStream_t)>& body, std::string& err);
+    long* builds = nullptr;   // Q4Df2::graph_builds
     ~Impl() {
+        if (chain_g) cudaGraphExecDestroy(chain_g);
         if (draft_g) cudaGraphExecDestroy(draft_g);
         for (void* p : owned) cudaFree(p);
         if (h_tok) cudaFreeHost(h_tok);
@@ -629,7 +671,7 @@ struct Q4Df2::Impl {
     }
 };
 
-Q4Df2::Q4Df2() : p_(new Impl) {}
+Q4Df2::Q4Df2() : p_(new Impl) { p_->builds = &graph_builds; }
 Q4Df2::~Q4Df2() = default;
 const std::vector<int>& Q4Df2::target_layers() const { return p_->taps; }
 int Q4Df2::ctx_hi() const { return p_->hi; }
@@ -775,10 +817,10 @@ bool Q4Df2::bind(Q4Engine& eng, std::string& err) {
                     P.dalloc(&P.uval, kDrafts * kTopK, err) && P.dalloc(&P.utok, kDrafts * kTopK, err) && P.dalloc(&P.hpv, static_cast<size_t>(kDrafts) * P.rank, err) &&
                     P.dalloc(&P.att_m, static_cast<size_t>(kAttnSplit) * R * P.NH, err) && P.dalloc(&P.att_l, static_cast<size_t>(kAttnSplit) * R * P.NH, err) &&
                     P.dalloc(&P.att_o, static_cast<size_t>(kAttnSplit) * R * P.NH * kHD, err) && P.dalloc(&P.xq, qmax, err) && P.dalloc(&P.xd, qmax >> 5, err) &&
-                    P.dalloc(&P.b_pos, R, err) && P.dalloc(&P.d_tok, kDrafts, err) && P.dalloc(&P.d_prob, kDrafts, err) && P.dalloc(&P.d_meta, 2, err) &&
+                    P.dalloc(&P.b_pos, R, err) && P.dalloc(&P.d_tok, kDrafts, err) && P.dalloc(&P.d_prob, kDrafts, err) && P.dalloc(&P.d_meta, 4, err) &&
                     ck(cudaMallocHost(reinterpret_cast<void**>(&P.h_tok), kDrafts * sizeof(int)), "pinned", err) &&
                     ck(cudaMallocHost(reinterpret_cast<void**>(&P.h_prob), kDrafts * sizeof(float)), "pinned", err) &&
-                    ck(cudaMallocHost(reinterpret_cast<void**>(&P.h_meta), 2 * sizeof(int)), "pinned", err);
+                    ck(cudaMallocHost(reinterpret_cast<void**>(&P.h_meta), 4 * sizeof(int)), "pinned", err);
     if (!ok) return false;
     (void)TH;
     // the mask token's embedding, once
@@ -801,22 +843,7 @@ bool Q4Df2::context(const float* taps_dev, int n, int pos0, std::string& err) {
     for (int r0 = 0; r0 < n; r0 += kCtxPiece) {
         const int m = std::min(kCtxPiece, n - r0);
         k_iota<<<(m + 127) / 128, 128, 0, s>>>(P.c_pos, pos0 + r0, m);
-        P.gemm(P.fc, taps_dev + static_cast<size_t>(r0) * TH, m, P.c_fc, s);
-        k_rms<<<m, 256, 0, s>>>(P.c_fc, H, P.hidden_norm, P.eps, P.c_h);
-        if (P.use_dp4a) P.quant_x(P.c_h, m, H, s);
-        for (int l = 0; l < P.L; ++l) {
-            const Impl::Layer& y = P.layers[l];
-            if (P.use_dp4a) {
-                P.gemm_q(y.k, m, P.c_k, s);
-                P.gemm_q(y.v, m, P.c_v, s);
-            } else {
-                P.gemm(y.k, P.c_h, m, P.c_k, s);
-                P.gemm(y.v, P.c_h, m, P.c_v, s);
-            }
-            k_norm_rope<<<dim3(P.NKV, m), kHD, 0, s>>>(P.c_k, P.NKV, y.k_norm, P.eps, P.c_pos, P.inv_freq, P.c_k);
-            k_ring_write<<<dim3(P.NKV, m), kHD, 0, s>>>(P.c_k, P.c_v, P.c_pos, P.NKV, P.kr[l], P.vr[l]);
-        }
-        k_ring_tags<<<(m + 127) / 128, 128, 0, s>>>(P.c_pos, m, P.tag);
+        P.ctx_body(taps_dev + static_cast<size_t>(r0) * TH, m, s);
     }
     (void)KO;
     if (!ck(cudaGetLastError(), "context launch", err)) return false;
@@ -829,99 +856,13 @@ bool Q4Df2::context(const float* taps_dev, int n, int pos0, std::string& err) {
 bool Q4Df2::draft(int anchor, int pos, int ndraft, int* drafts, float* probs, std::string& err) {
     Impl& P = *p_;
     const auto t0 = std::chrono::steady_clock::now();
-    const int H = P.H, R = kRows, QO = P.NH * P.HD, KO = P.NKV * P.HD, DS = 2 * P.ks * P.G;
     ndraft = std::max(1, std::min(ndraft, kDrafts));
     cudaStream_t s = P.s;
     P.h_meta[0] = anchor;
     P.h_meta[1] = pos;
     if (!ck(cudaMemcpyAsync(P.d_meta, P.h_meta, 2 * sizeof(int), cudaMemcpyHostToDevice, s), "meta H2D", err)) return false;
     if (!P.eng->embed_one_stage(anchor, s, err)) return false;
-    auto launch_body = [&](cudaStream_t st) {
-        P.eng->embed_one_staged(P.tmp, P.h, st);
-        k_bcast_rows<<<(H + 255) / 256, 256, 0, st>>>(P.emb_mask, H, R - 1, P.h + H);
-        k_iota_dev<<<1, 32, 0, st>>>(P.b_pos, P.d_meta + 1, R);
-        for (int l = 0; l < P.L; ++l) {
-            const Impl::Layer& y = P.layers[l];
-            // attention half
-            k_rms<<<R, 256, 0, st>>>(P.h, H, y.in_ln, P.eps, P.xn);
-            P.gemm(y.akp, P.xn, R, P.dyn, st);
-            k_conv<<<dim3((H + 255) / 256, R), 256, 0, st>>>(P.xn, P.dyn, DS, y.abase, H, P.group, P.ks, P.G, nullptr, P.xc);
-            if (P.use_dp4a) {
-                P.quant_x(P.xc, R, H, st);
-                P.gemm_q(y.q, R, P.qb, st);
-                P.gemm_q(y.k, R, P.kb, st);
-                P.gemm_q(y.v, R, P.vb, st);
-            } else {
-                P.gemm(y.q, P.xc, R, P.qb, st);
-                P.gemm(y.k, P.xc, R, P.kb, st);
-                P.gemm(y.v, P.xc, R, P.vb, st);
-            }
-            k_norm_rope<<<dim3(P.NH, R), kHD, 0, st>>>(P.qb, P.NH, y.q_norm, P.eps, P.b_pos, P.inv_freq, P.qb);
-            k_norm_rope<<<dim3(P.NKV, R), kHD, 0, st>>>(P.kb, P.NKV, y.k_norm, P.eps, P.b_pos, P.inv_freq, P.kb);
-            if (P.NH / P.NKV == 8 && R == 8) {
-                k_attn_split<<<dim3(kAttnSplit, P.NKV, 2), 256, 0, st>>>(P.qb, P.kr[l], P.vr[l], P.tag, P.kb, P.vb, P.NH, P.NKV, P.d_meta + 1, P.win, P.causal ? 1 : 0, P.att_m, P.att_l, P.att_o);
-                k_attn_merge<<<dim3(P.NH, R), kHD, 0, st>>>(P.att_m, P.att_l, P.att_o, P.NH, P.ao);
-            } else {
-                k_attn<<<dim3(P.NH, R), 256, 0, st>>>(P.qb, P.kr[l], P.vr[l], P.tag, P.kb, P.vb, P.NH, P.NKV, P.d_meta + 1, P.win, P.causal ? 1 : 0, P.ao);
-            }
-            P.gemm(y.o, P.ao, R, P.o, st);
-            k_conv<<<dim3((H + 255) / 256, R), 256, 0, st>>>(P.o, P.dyn + P.ks * P.G, DS, y.abase + static_cast<size_t>(P.ks) * H, H, P.group, P.ks, P.G, P.h, P.h);
-            // MLP half
-            k_rms<<<R, 256, 0, st>>>(P.h, H, y.post_ln, P.eps, P.xn);
-            P.gemm(y.mkp, P.xn, R, P.dyn, st);
-            k_conv<<<dim3((H + 255) / 256, R), 256, 0, st>>>(P.xn, P.dyn, DS, y.mbase, H, P.group, P.ks, P.G, nullptr, P.xc);
-            if (P.use_dp4a) {
-                P.quant_x(P.xc, R, H, st);
-                P.gemm_q(y.gate, R, P.gate, st);
-                P.gemm_q(y.up, R, P.up, st);
-            } else {
-                P.gemm(y.gate, P.xc, R, P.gate, st);
-                P.gemm(y.up, P.xc, R, P.up, st);
-            }
-            k_silu_mul<<<(R * P.I + 255) / 256, 256, 0, st>>>(P.gate, P.up, P.act, R * P.I);
-            P.gemm(y.down, P.act, R, P.mlp, st);
-            k_conv<<<dim3((H + 255) / 256, R), 256, 0, st>>>(P.mlp, P.dyn + P.ks * P.G, DS, y.mbase + static_cast<size_t>(P.ks) * H, H, P.group, P.ks, P.G, P.h, P.h);
-        }
-        // final norm of rows 1 .. ndraft, the target's head, top-16, the selector
-        k_rms<<<ndraft, 256, 0, st>>>(P.h + H, H, P.norm, P.eps, P.fin);
-        if (P.use_head_dp4a) P.eng->head_logits_dp4a(P.fin, ndraft, P.xr, P.xq, P.xd, P.lg, st);
-        else P.eng->head_logits(P.fin, ndraft, P.xr, P.lg, st);
-        k_topk_part<<<dim3(P.nchunk, ndraft), 256, 0, st>>>(P.lg, P.vocab, P.nchunk, P.cval, P.cidx);
-        k_topk_merge<<<ndraft, 256, P.nchunk * kTopK * sizeof(float), st>>>(P.cval, P.cidx, P.nchunk, P.uval, P.utok);
-        P.gemm(P.hp, P.fin, ndraft, P.hpv, st);
-        k_select<<<1, 32 * kTopK, 0, st>>>(P.uval, P.utok, P.hpv, P.rank, P.cbA, P.cbB, P.d_meta, ndraft, P.d_tok, P.d_prob);
-    };
-    if (P.draft_g && P.draft_g_nd != ndraft) {
-        cudaGraphExecDestroy(P.draft_g);
-        P.draft_g = nullptr;
-        P.draft_g_state = 0;
-    }
-    if (P.use_graph && P.draft_g_state == 2 && P.draft_g) {
-        if (!ck(cudaGraphLaunch(P.draft_g, s), "draft graph launch", err)) return false;
-    } else if (P.use_graph && P.draft_g_state == 1) {
-        if (!ck(cudaStreamBeginCapture(s, cudaStreamCaptureModeThreadLocal), "draft graph begin", err)) return false;
-        launch_body(s);
-        cudaGraph_t g = nullptr;
-        const cudaError_t ce = cudaStreamEndCapture(s, &g);
-        if (ce != cudaSuccess) {
-            if (g) cudaGraphDestroy(g);
-            P.use_graph = false;
-            launch_body(s);
-        } else {
-            const cudaError_t ie = cudaGraphInstantiate(&P.draft_g, g, 0);
-            cudaGraphDestroy(g);
-            if (!ck(ie, "draft graph instantiate", err)) return false;
-            P.draft_g_nd = ndraft;
-            P.draft_g_state = 2;
-            if (!ck(cudaGraphLaunch(P.draft_g, s), "draft graph launch", err)) return false;
-        }
-    } else {
-        launch_body(s);
-        if (P.use_graph) {
-            P.draft_g_nd = ndraft;
-            P.draft_g_state = 1;
-        }
-    }
+    if (!P.run_graph(P.draft_g, P.draft_g_nd, P.draft_g_state, ndraft, [&](cudaStream_t st) { P.draft_body(st, ndraft, false); }, err)) return false;
     if (!ck(cudaGetLastError(), "draft launch", err)) return false;
     if (!ck(cudaMemcpyAsync(P.h_tok, P.d_tok, ndraft * sizeof(int), cudaMemcpyDeviceToHost, s), "drafts D2H", err) ||
         !ck(cudaMemcpyAsync(P.h_prob, P.d_prob, ndraft * sizeof(float), cudaMemcpyDeviceToHost, s), "probs D2H", err) || !ck(cudaStreamSynchronize(s), "draft", err))
@@ -929,8 +870,144 @@ bool Q4Df2::draft(int anchor, int pos, int ndraft, int* drafts, float* probs, st
     for (int j = 0; j < ndraft; ++j) { drafts[j] = P.h_tok[j]; if (probs) probs[j] = P.h_prob[j]; }
     ++rounds;
     ms_draft += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    (void)QO; (void)KO;
     return true;
+}
+
+void Q4Df2::Impl::draft_body(cudaStream_t st, int ndraft, bool dev_embed) {
+    const int R = kRows, QO = NH * HD, DS = 2 * ks * G;
+    (void)QO;
+    if (dev_embed) eng->embed_one_dev(d_meta, tmp, h, st);   // the anchor id is on the device (meta[0])
+    else eng->embed_one_staged(tmp, h, st);
+    k_bcast_rows<<<(H + 255) / 256, 256, 0, st>>>(emb_mask, H, R - 1, h + H);
+    k_iota_dev<<<1, 32, 0, st>>>(b_pos, d_meta + 1, R);
+    for (int l = 0; l < L; ++l) {
+        const Impl::Layer& y = layers[l];
+        // attention half
+        k_rms<<<R, 256, 0, st>>>(h, H, y.in_ln, eps, xn);
+        gemm(y.akp, xn, R, dyn, st);
+        k_conv<<<dim3((H + 255) / 256, R), 256, 0, st>>>(xn, dyn, DS, y.abase, H, group, ks, G, nullptr, xc);
+        if (use_dp4a) {
+            quant_x(xc, R, H, st);
+            gemm_q(y.q, R, qb, st);
+            gemm_q(y.k, R, kb, st);
+            gemm_q(y.v, R, vb, st);
+        } else {
+            gemm(y.q, xc, R, qb, st);
+            gemm(y.k, xc, R, kb, st);
+            gemm(y.v, xc, R, vb, st);
+        }
+        k_norm_rope<<<dim3(NH, R), kHD, 0, st>>>(qb, NH, y.q_norm, eps, b_pos, inv_freq, qb);
+        k_norm_rope<<<dim3(NKV, R), kHD, 0, st>>>(kb, NKV, y.k_norm, eps, b_pos, inv_freq, kb);
+        if (NH / NKV == 8 && R == 8) {
+            k_attn_split<<<dim3(kAttnSplit, NKV, 2), 256, 0, st>>>(qb, kr[l], vr[l], tag, kb, vb, NH, NKV, d_meta + 1, win, causal ? 1 : 0, att_m, att_l, att_o);
+            k_attn_merge<<<dim3(NH, R), kHD, 0, st>>>(att_m, att_l, att_o, NH, ao);
+        } else {
+            k_attn<<<dim3(NH, R), 256, 0, st>>>(qb, kr[l], vr[l], tag, kb, vb, NH, NKV, d_meta + 1, win, causal ? 1 : 0, ao);
+        }
+        gemm(y.o, ao, R, o, st);
+        k_conv<<<dim3((H + 255) / 256, R), 256, 0, st>>>(o, dyn + ks * G, DS, y.abase + static_cast<size_t>(ks) * H, H, group, ks, G, h, h);
+        // MLP half
+        k_rms<<<R, 256, 0, st>>>(h, H, y.post_ln, eps, xn);
+        gemm(y.mkp, xn, R, dyn, st);
+        k_conv<<<dim3((H + 255) / 256, R), 256, 0, st>>>(xn, dyn, DS, y.mbase, H, group, ks, G, nullptr, xc);
+        if (use_dp4a) {
+            quant_x(xc, R, H, st);
+            gemm_q(y.gate, R, gate, st);
+            gemm_q(y.up, R, up, st);
+        } else {
+            gemm(y.gate, xc, R, gate, st);
+            gemm(y.up, xc, R, up, st);
+        }
+        k_silu_mul<<<(R * I + 255) / 256, 256, 0, st>>>(gate, up, act, R * I);
+        gemm(y.down, act, R, mlp, st);
+        k_conv<<<dim3((H + 255) / 256, R), 256, 0, st>>>(mlp, dyn + ks * G, DS, y.mbase + static_cast<size_t>(ks) * H, H, group, ks, G, h, h);
+    }
+    // final norm of rows 1 .. ndraft, the target's head, top-16, the selector
+    k_rms<<<ndraft, 256, 0, st>>>(h + H, H, norm, eps, fin);
+    if (use_head_dp4a) eng->head_logits_dp4a(fin, ndraft, xr, xq, xd, lg, st);
+    else eng->head_logits(fin, ndraft, xr, lg, st);
+    k_topk_part<<<dim3(nchunk, ndraft), 256, 0, st>>>(lg, vocab, nchunk, cval, cidx);
+    k_topk_merge<<<ndraft, 256, nchunk * kTopK * sizeof(float), st>>>(cval, cidx, nchunk, uval, utok);
+    gemm(hp, fin, ndraft, hpv, st);
+    k_select<<<1, 32 * kTopK, 0, st>>>(uval, utok, hpv, rank, cbA, cbB, d_meta, ndraft, d_tok, d_prob);
+}
+
+// the body once eagerly, captured the next time, then launched (one graph per ndraft); a failed capture falls back to eager launches for good
+bool Q4Df2::Impl::run_graph(cudaGraphExec_t& g, int& g_nd, int& g_state, int ndraft, const std::function<void(cudaStream_t)>& body, std::string& err) {
+    if (g && g_nd != ndraft) {
+        cudaGraphExecDestroy(g);
+        g = nullptr;
+        g_state = 0;
+    }
+    if (use_graph && g_state == 2 && g) return ck(cudaGraphLaunch(g, s), "draft graph launch", err);
+    if (use_graph) ++*builds;
+    if (use_graph && g_state == 1) {
+        if (!ck(cudaStreamBeginCapture(s, cudaStreamCaptureModeThreadLocal), "draft graph begin", err)) return false;
+        body(s);
+        cudaGraph_t cg = nullptr;
+        const cudaError_t ce = cudaStreamEndCapture(s, &cg);
+        if (ce != cudaSuccess) {
+            if (cg) cudaGraphDestroy(cg);
+            use_graph = false;
+            body(s);
+            return true;
+        }
+        const cudaError_t ie = cudaGraphInstantiate(&g, cg, 0);
+        cudaGraphDestroy(cg);
+        if (!ck(ie, "draft graph instantiate", err)) return false;
+        g_nd = ndraft;
+        g_state = 2;
+        return ck(cudaGraphLaunch(g, s), "draft graph launch", err);
+    }
+    body(s);
+    if (use_graph) {
+        g_nd = ndraft;
+        g_state = 1;
+    }
+    return true;
+}
+
+bool Q4Df2::chain_launch(const float* taps_dev, int ndraft, std::string& err) {
+    Impl& P = *p_;
+    if (P.chain_taps && P.chain_taps != taps_dev) { err = "df2: the taps moved"; return false; }
+    P.chain_taps = taps_dev;
+    auto body = [&](cudaStream_t st) {
+        k_ctx_pos<<<1, 32, 0, st>>>(P.c_pos, P.d_meta, kRows);
+        P.ctx_body(taps_dev, kRows, st);
+        P.draft_body(st, ndraft, true);
+    };
+    if (!P.run_graph(P.chain_g, P.chain_g_nd, P.chain_g_state, ndraft, body, err)) return false;
+    if (!ck(cudaGetLastError(), "chain launch", err)) return false;
+    return ck(cudaMemcpyAsync(P.h_tok, P.d_tok, ndraft * sizeof(int), cudaMemcpyDeviceToHost, P.s), "drafts D2H", err) &&
+           ck(cudaMemcpyAsync(P.h_prob, P.d_prob, ndraft * sizeof(float), cudaMemcpyDeviceToHost, P.s), "probs D2H", err);
+}
+
+bool Q4Df2::chain_dev(const float* taps_dev, const int* d_keep, const int* d_am, int pos0, int ndraft, std::string& err) {
+    Impl& P = *p_;
+    ndraft = std::max(1, std::min(ndraft, kDrafts));
+    k_round_meta<<<1, 32, 0, P.s>>>(d_keep, d_am, pos0, kRows, P.d_meta);
+    return chain_launch(taps_dev, ndraft, err);
+}
+
+bool Q4Df2::chain_host(const float* taps_dev, int keep, int anchor, int pos0, int ndraft, std::string& err) {
+    Impl& P = *p_;
+    if (keep < 1 || keep > kRows) { err = "df2: bad kept count"; return false; }
+    ndraft = std::max(1, std::min(ndraft, kDrafts));
+    P.h_meta[0] = anchor;
+    P.h_meta[1] = pos0 + keep;
+    P.h_meta[2] = keep;
+    P.h_meta[3] = pos0;
+    if (!ck(cudaMemcpyAsync(P.d_meta, P.h_meta, 4 * sizeof(int), cudaMemcpyHostToDevice, P.s), "meta H2D", err)) return false;
+    return chain_launch(taps_dev, ndraft, err);
+}
+
+void Q4Df2::chain_take(int keep, int pos0, int ndraft, int* drafts, float* probs) {
+    Impl& P = *p_;
+    ndraft = std::max(1, std::min(ndraft, kDrafts));
+    for (int j = 0; j < ndraft; ++j) { drafts[j] = P.h_tok[j]; if (probs) probs[j] = P.h_prob[j]; }
+    P.hi = std::max(P.hi, pos0 + keep);
+    ctx_rows += keep;
+    ++rounds;
 }
 
 }  // namespace strata::q4lite

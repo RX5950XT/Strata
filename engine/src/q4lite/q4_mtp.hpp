@@ -38,6 +38,7 @@ struct SpecStats {
     // host draft sources (--lookup, LookupCfg): windows whose drafts did not come from the MTP chain
     long tokens = 0;                  // tokens kept over all rounds (accepted drafts + the target's own token of each round)
     long width_sum = 0;               // sum of the verify window widths N
+    long plain_steps = 0;             // DFlash2: tokens made by plain one-token steps because the windows did not pay (STRATA_DF2_PLAIN)
     long ext_rounds = 0, ext_drafted = 0, ext_accepted = 0;   // rounds with an external window, its draft tokens, those accepted ("forced" tokens)
     long src_rounds[4] = {0, 0, 0, 0}, src_drafted[4] = {0, 0, 0, 0}, src_accepted[4] = {0, 0, 0, 0};   // per source: 0 = MTP chain, 1 = suffix lookup, 2 = numeric progression, 3 = grammar
 };
@@ -116,6 +117,9 @@ public:
     SpecDecoder(Q4Engine& e, Q4Mtp& m, int K);
     // the DFlash2 block drafter (q4_df2.hpp) instead of the MTP chain: windows of up to 8 (the anchor + 7 drafts).  No host draft sources with it.
     SpecDecoder(Q4Engine& e, Q4Df2& d);
+    ~SpecDecoder();
+    SpecDecoder(const SpecDecoder&) = delete;
+    SpecDecoder& operator=(const SpecDecoder&) = delete;
     // the prompt that follows has T0 tokens: the drafter's context needs only its last rows (the window), so the engine taps only those (DFlash2; no-op for MTP)
     void prompt_len(int T0);
     bool force_host = false;               // the host-accept cycle even for greedy requests (tests)
@@ -142,6 +146,8 @@ private:
     int dr_[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     float dconf_[8] = {1, 1, 1, 1, 1, 1, 1, 1};   // the draft head's top-1 probability of each draft of the next window
     int mtp_pos_ = 0;
+    float* lg_pin_ = nullptr;   // DFlash2 sampling: the window's logits in pinned memory (a pageable copy of 8 x V floats is staged by the driver: slower)
+    size_t lg_pin_n_ = 0;
     float df2_ms_[17] = {};   // DFlash2: the measured time of a round (verify + draft) per window size, an EMA; 0 = not measured yet
     int df2_seen_[17] = {};   // rounds seen per window size (the first one, which may capture the window's graph, is not measured)
     LookupCfg lk_;

@@ -17,6 +17,13 @@ constexpr int kDoorbellMaxN = 16;
 
 std::string cu_err(cudaError_t e, const char* what) { return std::string("peer GPU: ") + what + ": " + cudaGetErrorString(e); }
 
+#if defined(STRATA_USE_HIP)
+// HIP: the same system-scope acquire / release on the mapped flags; an uncached (volatile) read of the mapped payload
+__device__ __forceinline__ uint32_t ld_sys_u32(const uint32_t* p) { return __hip_atomic_load(p, __ATOMIC_ACQUIRE, __HIP_MEMORY_SCOPE_SYSTEM); }
+__device__ __forceinline__ void st_sys_u32(uint32_t* p, uint32_t v) { __hip_atomic_store(p, v, __ATOMIC_RELEASE, __HIP_MEMORY_SCOPE_SYSTEM); }
+template <typename T>
+__device__ __forceinline__ T ld_cv(const T* p) { return *reinterpret_cast<const volatile T*>(p); }
+#else
 __device__ __forceinline__ uint32_t ld_sys_u32(const uint32_t* p) {
     uint32_t v;
     asm volatile("ld.acquire.sys.global.u32 %0, [%1];" : "=r"(v) : "l"(p));
@@ -26,6 +33,9 @@ __device__ __forceinline__ uint32_t ld_sys_u32(const uint32_t* p) {
 __device__ __forceinline__ void st_sys_u32(uint32_t* p, uint32_t v) {
     asm volatile("st.release.sys.global.u32 [%0], %1;" :: "l"(p), "r"(v) : "memory");
 }
+template <typename T>
+__device__ __forceinline__ T ld_cv(const T* p) { return __ldcv(p); }
+#endif
 
 // dev0: copy (xr, ridx, rw) into per-layer mapped pinned slot and ring dev1's doorbell.  1 block of 256 threads.
 __global__ void k_peer_send(const float* __restrict__ xr, const int* __restrict__ ridx, const float* __restrict__ rw,
@@ -58,10 +68,10 @@ __global__ void k_peer_wait_copy(const uint32_t* __restrict__ h_in_flag, const u
         }
     }
     __syncthreads();
-    for (int i = threadIdx.x; i < n_x; i += blockDim.x) d_xr[i] = __ldcv(h_xr + i);
+    for (int i = threadIdx.x; i < n_x; i += blockDim.x) d_xr[i] = ld_cv(h_xr + i);
     for (int i = threadIdx.x; i < n_r; i += blockDim.x) {
-        d_ridx[i] = __ldcv(h_ridx + i);
-        d_rw[i] = __ldcv(h_rw + i);
+        d_ridx[i] = ld_cv(h_ridx + i);
+        d_rw[i] = ld_cv(h_rw + i);
     }
 }
 
@@ -103,7 +113,7 @@ __global__ void k_peer_wait_add(float* __restrict__ d0_y, const float* __restric
         }
     }
     __syncthreads();
-    for (int i = threadIdx.x; i < n_x; i += blockDim.x) d0_y[i] += __ldcv(h_y + i);
+    for (int i = threadIdx.x; i < n_x; i += blockDim.x) d0_y[i] += ld_cv(h_y + i);
 }
 
 // Event-sync path (prefill N > 16): combine only peer-owned experts into dev1 d_y [N, D].

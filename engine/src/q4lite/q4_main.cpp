@@ -777,6 +777,7 @@ int main(int argc, char** argv) {
                             o.gen, st.rounds, st.rounds ? double(st.tokens) / st.rounds : 0.0, dd, (o.gen - 1) / std::max(1e-9, dd), st.rounds ? st.verify_ms / st.rounds : 0.0,
                             st.rounds ? st.mtp_ms / st.rounds : 0.0, pf2, same ? "IDENTICAL" : "DIFFERENT");
                 if (!same) std::printf(" (first difference at token %zu: plain %d, spec %d)", fd, fd < out.size() ? out[fd] : -1, fd < sout.size() ? sout[fd] : -1);
+                if (st.plain_steps) std::printf(" (%ld plain steps)", st.plain_steps);
                 std::printf("\n  acceptance per step:");
                 for (int j = 0; j < Q4Df2::kDrafts; ++j) std::printf(" %.2f", st.tried[j] ? double(st.accepted[j]) / st.tried[j] : 0.0);
                 std::printf("\n");

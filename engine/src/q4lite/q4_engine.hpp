@@ -131,6 +131,7 @@ public:
     bool embed_rows(const int* ids_host, int n, float* tmp, float* out, cudaStream_t s, std::string& err);
     bool embed_one_stage(int id_host, cudaStream_t s, std::string& err);          // host-side staging (works for both device and host-resident embed_tokens)
     void embed_one_staged(float* tmp, float* out, cudaStream_t s);                // CUDA-graph capturable decode of the staged row
+    void embed_one_dev(const int* d_id, float* tmp, float* out, cudaStream_t s);  // capturable, the id on the device (a host-resident table is read in place: pinned, mapped)
     void head_logits(const float* x, int n, float* xr, float* lg, cudaStream_t s);
     void head_logits_dp4a(const float* x, int n, float* xr, int8_t* xq, float* xd, float* lg, cudaStream_t s);
 
