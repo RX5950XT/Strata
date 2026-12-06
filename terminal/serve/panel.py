@@ -53,6 +53,7 @@ REQUEST_LINE = re.compile(
 # server.py's own line per request: the engines that write no line of their own (strata-inkling) are read from it
 DONE_LINE = re.compile(r"\[strata\] done: (\d+) tokens in ([\d.]+) s \(([\d.]+) tok/s\)")
 INKLING_ARCH = "inkling2_loop"
+QWEN4_ARCH = "qwen4exp_q4_lite"
 
 
 class PanelError(Exception):
@@ -142,17 +143,26 @@ def is_inkling(cfg: dict[str, Any]) -> bool:
     return cfg.get("arch") == INKLING_ARCH or Path(str(cfg.get("exe", ""))).stem.lower() == "strata-inkling"
 
 
+def is_qwen4(cfg: dict[str, Any]) -> bool:
+    """Qwen4-35B-A3B on its own engine (strata-q4-lite): --model <tier>.strata, --max-ctx, the MTP sidecar in "qwen4_mtp"."""
+    return cfg.get("arch") == QWEN4_ARCH or Path(str(cfg.get("exe", ""))).stem.lower() == "strata-q4-lite"
+
+
 def model_info(model_id: str, path: Path, cfg: dict[str, Any]) -> dict[str, Any]:
     args = [str(a) for a in cfg["args"]]
     name = cfg.get("model_name", model_id)
-    ctx = int(arg(args, "--max-context") or 0) or None
+    ctx = int(arg(args, "--max-context") or arg(args, "--max-ctx") or 0) or None
     vision = cfg.get("vision") or {}
     exe = Path(cfg["exe"])
     ink = is_inkling(cfg)
+    q4 = is_qwen4(cfg)
     quant = next((p for p in model_id.split("-") if re.fullmatch(r"i?q\d\w*", p)), None)
     if ink:
         m = re.search(r"sq-?(\d+)", model_id, re.I)
         quant = f"sq-{m.group(1)}" if m else quant
+    if q4:
+        m = re.search(r"(compact|balanced|ultra)", str(arg(args, "--model") or model_id), re.I)
+        quant = m.group(1) if m else quant
     return {
         "id": model_id,
         "label": (cfg.get("label") or ("去審查版" if "uncensored" in name else "原版"))
@@ -164,8 +174,9 @@ def model_info(model_id: str, path: Path, cfg: dict[str, Any]) -> dict[str, Any]
         "n_ctx": ctx,
         "kv": arg(args, "--kv") or "fp16",
         "mtp": (("DSpark" if cfg.get("drafting", "dspark") != "off" and arg(args, "--draft") != "off" else "關") if ink
+                else (f"猜 {arg(args, '--spec') or 2} 個字" if cfg.get("qwen4_mtp") and str(cfg.get("qwen4_mtp_mode", "auto")).lower() != "off" else "關") if q4
                 else f"猜 {arg(args, '--spec')} 個字" if "--mtp" in args and arg(args, "--spec") else "關"),
-        "vision": (("引擎內建" if "--vision" in args else "關") if ink
+        "vision": (("引擎內建" if "--vision" in args else "關") if ink or q4
                    else ("另一張卡" if vision.get("gpu_uuid") else "GPU" if vision.get("gpu") else "CPU") if vision else "關"),
         "prefill": arg(args, "--prefill"),
         "pcie_frac": arg(args, "--pcie-frac"),
@@ -175,9 +186,9 @@ def model_info(model_id: str, path: Path, cfg: dict[str, Any]) -> dict[str, Any]
         "vision_uuid": vision.get("gpu_uuid"),
         "expert_uuid": expert_uuid_of(cfg),
         "expert": ("全域注意力（--kv-gpu）" if ink and "--kv-gpu" in args else expert_fact(cfg)),
-        "ready": exe.is_file() and Path(arg(args, "--pack") or arg(args, "--native") or exe).exists(),
+        "ready": exe.is_file() and Path(arg(args, "--pack") or arg(args, "--native") or arg(args, "--model") or exe).exists(),
         "engine_log": cfg.get("log"),
-        "engine_kind": "inkling" if ink else "strata",
+        "engine_kind": "inkling" if ink else "qwen4" if q4 else "strata",
     }
 
 
@@ -406,6 +417,7 @@ class Supervisor:
         snap["warning"] = ("看圖程式已結束，傳圖片會失敗；關掉再開這個模型就會恢復"
                            if h and active and active["vision"] != "關" and not h.get("images") else None)
         engine_log = Path(active["engine_log"]) if active and active["engine_log"] else None
+        live = live_status(port, self.api_key()) if snap["status"] in {"ready", "external"} else None
         base = f"http://127.0.0.1:{port}"
         return {
             "server": snap,
@@ -417,10 +429,10 @@ class Supervisor:
             "gpus": query_gpus(infos, active),
             "gpu_apps": query_gpu_apps(gpu_roles(infos, active)),
             "ram": ram_usage(),
-            "live": live_status(port) if snap["status"] in {"ready", "external"} else None,
+            "live": live,
             "session": (session_stats(engine_log, offset if snap["status"] != "external" else 0)
-                    if not (active and active.get("engine_kind") == "inkling") or snap["status"] == "external"
-                    else done_stats(self.server_log)),
+                    if not (active and active.get("engine_kind") in {"inkling", "qwen4"}) or snap["status"] == "external"
+                    else with_last_timings(done_stats(self.server_log), live and live_status(port, self.api_key(), "/v1/status"))),
             "server_log": tail(self.server_log) if snap["status"] != "external" else "",
             "engine_log": tail(engine_log) if engine_log else "",
             "now": time.time(),
@@ -450,9 +462,11 @@ def engine_stopped(port: int | None) -> bool:
     return False
 
 
-def live_status(port: int) -> dict[str, Any] | None:
+def live_status(port: int, key: str | None = None, path: str = "/status") -> dict[str, Any] | None:
+    """server.py's /status (or /v1/status: the last request's timings); they ask for the API key like the other routes (401 without it)."""
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"Authorization": f"Bearer {key}"} if key else {})
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=1) as r:
+        with urllib.request.urlopen(req, timeout=1) as r:
             data = json.loads(r.read())
             return data if isinstance(data, dict) else None
     except (urllib.error.URLError, OSError, ValueError):
@@ -518,13 +532,25 @@ def done_stats(log: Path) -> dict[str, Any]:
         text = log.read_text(encoding="utf-8", errors="replace")[-4 * 2**20:]
     except OSError:
         return {"requests": 0}
-    rows = [(int(n), float(s)) for n, s, _ in DONE_LINE.findall(text)]
+    # the line's own tok/s is the decode speed; its seconds are rounded and include reading the prompt
+    rows = [(int(n), int(n) / float(r) if float(r) > 0 else float(s)) for n, s, r in DONE_LINE.findall(text)]
     if not rows:
         return {"requests": 0}
     gen, secs = sum(n for n, _ in rows), sum(s for _, s in rows)
     last_n, last_s = rows[-1]
     return {"requests": len(rows), "last_generated": last_n, "last_decode_tps": last_n / last_s if last_s else None,
             "avg_decode_tps": gen / secs if secs else None, "generated_tokens": gen}
+
+
+def with_last_timings(stats: dict[str, Any], live: dict[str, Any] | None) -> dict[str, Any]:
+    """The engines without a per-request log line (strata-inkling, strata-q4-lite): the last prompt's read speed from
+    server.py's /v1/status `last_timings` (llama.cpp's names) beside the "done:" lines' decode figures."""
+    lt = (live or {}).get("last_timings")
+    if not stats.get("requests") or not isinstance(lt, dict):
+        return stats
+    return {**stats, "last_prompt": int(lt.get("prompt_n") or 0) + int(lt.get("cache_n") or 0),
+            "last_reused": int(lt.get("cache_n") or 0), "last_prefill_tps": lt.get("prompt_per_second"),
+            **({"last_decode_tps": lt["predicted_per_second"]} if lt.get("predicted_per_second") else {})}
 
 
 def query_gpus(infos: list[dict[str, Any]], active: dict[str, Any] | None) -> list[dict[str, Any]]:
