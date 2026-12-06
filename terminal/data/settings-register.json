@@ -11297,6 +11297,39 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_GDN_KKT_SWZ",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/prefill/gdn_chunk.cu",
+     "line": 583,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "off",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "first_commit": "6c592ec70a",
+   "first_date": "2026-12-07",
+   "since": "v0.2.28",
+   "last_commit": "6c592ec70a",
+   "last_date": "2026-12-07",
+   "status": "rollback",
+   "owner": "q4lite",
+   "note": "prefill/gdn_chunk.cu on CUDA: set gives the kkt kernel the swizzled 64 KiB tiles on any card (A/B). A card whose shared-memory opt-in is below the padded tiles' 66,048 B (Turing, sm_75: a T4) uses them without the variable; the output is the same either way.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_GDN_NOY",
    "backends": [
     "hip",
