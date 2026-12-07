@@ -33,11 +33,12 @@ set "STRATA_NATIVE_REPO=%ROOT%"
 if exist "%ROOT%\.venv\Scripts\python.exe" set "STRATA_PYTHON=%ROOT%\.venv\Scripts\python.exe"
 if not defined STRATA_PORT set "STRATA_PORT=8791"
 set "URL=http://127.0.0.1:%STRATA_PORT%"
+set "OPEN_URL=%URL%/#/models"
 
 rem If already running on STRATA_PORT, just open the browser.
 powershell -NoProfile -Command "try { $null = Invoke-WebRequest -UseBasicParsing -Uri '%URL%/api/health' -TimeoutSec 2; exit 0 } catch { exit 1 }"
 if %errorlevel%==0 (
-  start "" "%URL%"
+  start "" "%OPEN_URL%"
   exit /b 0
 )
 
@@ -47,6 +48,6 @@ powershell -NoProfile -Command ^
   "if (Test-Path '%ROOT%\.venv\Scripts\python.exe') { $env:STRATA_PYTHON = '%ROOT%\.venv\Scripts\python.exe' };" ^
   "$env:STRATA_PORT = '%STRATA_PORT%';" ^
   "Start-Process -FilePath '%NODE_EXE%' -ArgumentList @('server/index.mjs','--dist','dist') -WorkingDirectory '%ROOT%\app\host' -WindowStyle Hidden;" ^
-  "for ($i=0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; try { $null = Invoke-WebRequest -UseBasicParsing -Uri '%URL%/api/health' -TimeoutSec 2; Start-Process '%URL%'; exit 0 } catch {} };" ^
-  "Start-Process '%URL%'"
+  "for ($i=0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; try { $null = Invoke-WebRequest -UseBasicParsing -Uri '%URL%/api/health' -TimeoutSec 2; Start-Process '%OPEN_URL%'; exit 0 } catch {} };" ^
+  "Start-Process '%OPEN_URL%'"
 exit /b 0
