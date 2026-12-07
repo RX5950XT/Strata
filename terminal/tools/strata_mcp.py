@@ -1243,9 +1243,18 @@ class Strata:
 
     # ---- what is installed
     def configs(self) -> list[Path]:
-        return sorted((p for p in [*(self.root / "configs").glob("strata-*.json"), *self.root.glob("strata-*.json")]
-                       if not p.name.endswith(".shared-settings.json")),
-                      key=lambda p: p.stat().st_mtime, reverse=True)   # #346: the Chat settings file is no config
+        dirs = [self.root / "configs", self.root]
+        if self.root.name == "terminal" and (self.root.parent / "configs").is_dir():
+            dirs.append(self.root.parent / "configs")
+        seen: dict[str, Path] = {}
+        for d in dirs:
+            if not d.is_dir():
+                continue
+            for p in d.glob("strata-*.json"):
+                if p.name.endswith(".shared-settings.json"):
+                    continue
+                seen.setdefault(p.name.lower(), p)
+        return sorted(seen.values(), key=lambda p: p.stat().st_mtime, reverse=True)   # #346: the Chat settings file is no config
 
     @staticmethod
     def read_config(path: Path) -> dict:
@@ -1287,8 +1296,8 @@ class Strata:
             missing.append(hy4_flash_shard)
         own_usage = (usage or self.disk_usage())["models"].get(tag) or {"gb": 0.0, "bytes": 0, "shared_bytes": 0}
         plan = self.removal_plan(path)
-        return {"model": tag, "config": path.name, "model_name": cfg.get("model_name"),
-                "context": (lambda c: int(c) if str(c or "").isdigit() else None)(val("--max-context") or (val("--context") if cfg.get("arch") == "hy4-flash" else None) or (val("--ctx") if cfg.get("arch") in ("ling32", "qwen4exp_q4_lite") else None)),
+        return {"model": tag, "config": path.name, "configPath": str(path), "model_name": cfg.get("model_name"),
+                "context": (lambda c: int(c) if str(c or "").isdigit() else None)(val("--max-context") or (val("--context") if cfg.get("arch") == "hy4-flash" else None) or ((val("--max-ctx") or val("--ctx")) if cfg.get("arch") in ("ling32", "qwen4exp_q4_lite") else None)),
                 "kv": val("--kv") or (cfg.get("kv") if cfg.get("arch") == "hy4-flash" else None), "images": ("gpu" if vis.get("gpu") else "cpu") if isinstance(vis, dict)
                 else ("gpu" if hy4_flash_shard else "on" if val("--vision") else "off"),
                 "port": cfg.get("port", self.default_port()), "host": cfg.get("host", "127.0.0.1"),

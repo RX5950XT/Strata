@@ -40,6 +40,8 @@ export function resolvePython({ repo = null, control = null, env = process.env, 
     if (repo) {
       const venv = venvPython(repo, platform);
       if (exists(venv)) return { command: venv, args: [], source: 'venv' };
+      const parentVenv = venvPython(join(repo, '..'), platform);
+      if (exists(parentVenv)) return { command: parentVenv, args: [], source: 'venv' };
     }
     if (platform === 'win32') {
       if (starts('py', ['-3'])) return { command: 'py', args: ['-3'], source: 'py launcher' };

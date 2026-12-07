@@ -9468,21 +9468,6 @@ def _start(cfg_path: Path, port: int | None, gpu: int | list | None = None, open
             cfg = ensure_engine_for([g], cfg_path, cfg, yes)
             ok("GPU: " + gpu_name(g))
     browser = open_browser and cfg.get("open_browser") is not False   # #609: "open_browser": false, --no-browser
-    if WIN:                                              # through the control panel: no console window to keep open,
-        pyw = Path(sys.executable).with_name("pythonw.exe")  # and it switches models or turns them off
-        cmd = [str(pyw if pyw.exists() else sys.executable), str(ROOT / "serve" / "panel.py"),
-               "--start", cfg_path.stem.removeprefix("strata-")] + (["--open"] if browser else [])
-        # `start` detaches the panel and returns at once; through subprocess.call, which the setup tests replace, so a
-        # test never starts a real panel (one did, and took port 8091 from the running one)
-        # the server the panel starts inherits the no-acquisition switch, as a direct start passes it
-        subprocess.call(["cmd", "/c", "start", "", *cmd], cwd=str(ROOT), env={**os.environ, acquisition.ENV: "1"})
-        say()
-        for n, line in enumerate(textwrap.wrap(f"Settings ({cfg_path.name}): {settings_summary(cfg, port)}", 100,
-                                               break_on_hyphens=False)):   # #564: what this start uses
-            say(("  " if n == 0 else "    ") + line)
-        say(f"Starting {cfg.get('model_name', 'the model')} in the control panel, http://127.0.0.1:8091 (loads 34-43 GB")
-        say("into RAM: 30-90 s). Turn it off or switch models there; this window can be closed.")
-        return 0
     if browser:
         cmd.append("--open")
     gb = 0.0
