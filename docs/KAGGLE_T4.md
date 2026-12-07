@@ -1,7 +1,8 @@
-# 在 Kaggle 免費 GPU（T4 ×2）跑 Inkling-2-Mini 去拒答版
+# 在 Kaggle 免費 GPU（T4 ×2）跑 Inkling-2-Mini 與 Qwen4-35B-A3B 去拒答版
 
-用 Kaggle 免費的「GPU T4 x2」跑 Strata，對外開一個 OpenAI 相容 API。腳本：
-[`tools/kaggle/strata_inkling_t4x2.py`](../tools/kaggle/strata_inkling_t4x2.py)。
+用 Kaggle 免費的「GPU T4 x2」跑 Strata，對外開一個 OpenAI 相容 API。Inkling 用
+[`tools/kaggle/strata_inkling_t4x2.py`](../tools/kaggle/strata_inkling_t4x2.py)；Qwen4-35B-A3B 用
+[`tools/kaggle/strata_qwen4_t4x2.py`](../tools/kaggle/strata_qwen4_t4x2.py)（見[最後一節](#qwen4-35b-a3b-去拒答版sc117)）。
 
 ## 怎麼用
 
@@ -80,3 +81,46 @@ SQ-15 用 fork 生成快很多；SQ-20 就算專家都進了顯示卡，fork 每
 | SQ-20 | 378 token 12.5 秒 | 答 391，2.2 秒 | 答對，42.9 秒 |
 
 沒測：看圖、多人同時連線、超過 2 萬 token 的實際問答（bench 量到 120K）。
+
+## Qwen4-35B-A3B 去拒答版（SC117）
+
+腳本 [`tools/kaggle/strata_qwen4_t4x2.py`](../tools/kaggle/strata_qwen4_t4x2.py)，用法跟上面一樣：貼進一格、Accelerator 選 **GPU T4 x2**、Internet 打開、執行。
+它會用 `nvidia-smi` 找卡、為 T4（sm_75）編 `strata-q4-lite`、從 Hugging Face 下載
+[SC117/Qwen4-35B-A3B-abliterated-Strata](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-Strata) 和 DFlash2 草稿模型、
+開 server、問一題測試，再開 Cloudflare 臨時網址印出 `base_url` 和 API 金鑰。
+
+| 名稱 | 預設 | 說明 |
+|---|---|---|
+| `TIER` | `auto` | `auto`：2 張卡用 Balanced（22.6 GB，`--expert-gpu 1`：第一張卡放不下的專家放第二張卡、在那裡算），1 張卡用 Compact（11.5 GB）。也可以直接寫 `Compact` 或 `Balanced` |
+| `CONTEXT` | `204800` | 上下文長度（token）。T4 上只量到 32K，見下 |
+| `VISION` | `cpu` | 看圖模組放哪：`cpu`（不占顯示卡）、`gpu`、`off` |
+| `DFLASH2` | `1` | DFlash2 草稿模型：先猜一段再一起驗，貪婪輸出跟不開一樣（浮點誤差除外，見下） |
+| `TUNNEL`、`KEEP_ALIVE_HOURS` | `1`、`11.5` | 同上 |
+
+T4 每個 block 的共享記憶體只有 64 KiB，引擎讀 prompt 的 `gdn_chunk` kkt kernel 原本要 66,048 B，64 個 token 以上的 prompt 就報
+`gdn_chunk kkt: invalid argument`。2026-12-07 起（`6c592ec70`）這種卡自動改用不加 padding 的 swizzled 排法，輸出跟原本相同（5060 Ti 上兩種排法的輸出逐位元相同）。
+
+### 實測（Kaggle T4 ×2，`strata-q4-lite --prompts`，int8 K/V，生成 256 token，溫度 0，一輪）
+
+短 prompt 是 3 題（19–29 token，程式、中文、英文）的平均，2026-12-06；8K、32K 是一份文件摘要，2026-12-07，fork `27b47f8`。單位 tok/s。
+
+| 情況 | 讀 prompt | 一般解碼 | DFlash2 | 輸出跟一般解碼相同 |
+|---|---|---|---|---|
+| Compact 單卡 短 | - | 37.8 | 53.9（×1.42） | 3 / 3 |
+| Balanced 雙卡 短 | - | 38.4 | 49.7（×1.30） | 1 / 3 |
+| Compact 單卡 8K | 361（22.2 秒） | 37.3 | 40.2（×1.08） | 不同（第 102 個字起） |
+| Compact 單卡 32K | 341（93.8 秒） | 34.6 | 41.0（×1.18） | 相同 |
+| Balanced 雙卡 32K | 311（102.9 秒） | 35.3 | 38.1（×1.08） | 不同（第 149 個字起） |
+
+- Compact 的 10,240 個專家全在一張 T4 上（8.00 GiB）。Balanced 第一張卡放 5,265 個、第二張卡放 4,975 個，兩邊都沒有從硬碟讀專家。
+- 這台 T4 上，開 DFlash2 時 Compact 單卡比 Balanced 雙卡快約 8%（短 53.9 對 49.7、32K 41.0 對 38.1），一般解碼兩者差不到 2%。Balanced 是比較大、比較接近原版的量化，
+  所以 2 張卡時腳本預設還是 Balanced；要快一點就設 `TIER=Compact`。
+- 「不同」是投機驗證（一次算好幾個 token）和一般解碼（一次算一個）的浮點誤差累積出來的，本機 5060 Ti 也一樣（[DUAL-GPU.md](DUAL-GPU.md)）。
+- Kaggle 不讓程式把 10.7 GiB 的 PLE 表鎖在記憶體（`RLIMIT_MEMLOCK`），改成需要時從硬碟讀，數字已經包含這個影響。
+
+### 經 server 實際問答（Kaggle T4 ×2，Balanced，2026-12-06）
+
+腳本完整跑過一次：編引擎 407 秒、下載 Balanced 109 秒＋PLE 61 秒、載入 155 秒（上下文 131,072、看圖放 CPU、DFlash2 開）。
+測試題「用三句話介紹台灣的夜市」答得通順，192 token 5.7 秒（解碼 36.7 tok/s）。
+
+沒測：204,800 上下文在 T4 上的實際長度（只量到 32K）、看圖、多人同時連線。
