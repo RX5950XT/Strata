@@ -69,7 +69,7 @@ add_library(q4lite_core STATIC
   ${engine_root}/src/ling32/ling32_vision.cpp
   q4_file.cpp
   q4_ple.cpp
-  q4_moe_cpu.cpp
+  q4_moe_cpu.cpp q4_moe_cpu_fast.cpp
   q4_tier.cpp q4_draft.cpp
   ${engine_root}/src/spec/suffix_drafter.cpp)
 target_include_directories(q4lite_core PUBLIC ${engine_root}/include ${_zstd_inc})
@@ -111,7 +111,9 @@ add_library(q4lite_gpu STATIC
   # Qwen4
   q4_model.cu q4_glue.cu q4_gemv.cu q4_hc.cu q4_router.cu q4_moe.cu q4_loop.cu q4_engine.cu q4_mtp.cu q4_df2.cu q4_spec.cu q4_tier.cu q4_peer.cu
   # Q4-ELASTIC: the experts and the KV pools in virtual memory (core/vmm.hpp)
-  q4_elastic.cu q4_kv_elastic.cu ${engine_root}/src/core/vmm.cpp)
+  q4_elastic.cu q4_kv_elastic.cu ${engine_root}/src/core/vmm.cpp
+  # the CPU computes a share of the RAM-tier experts beside the GPU (--cpu-experts)
+  q4_cpu_experts.cpp)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/q4_mixers_fn.cu")
   # the token mixers: Flash-Next kernels at the q4_lite geometry + q4_gdn / q4_attn (q4_mixer_sources.cmake)
   include(${CMAKE_CURRENT_SOURCE_DIR}/q4_mixer_sources.cmake)
@@ -165,6 +167,12 @@ enable_testing()
 add_executable(q4_vision_prompt_test ${engine_root}/tests/q4lite/q4_vision_prompt_test.cpp)
 target_link_libraries(q4_vision_prompt_test PRIVATE q4lite_core)
 add_test(NAME q4_vision_prompt_test COMMAND q4_vision_prompt_test)
+
+# the CPU expert helper's row dots (AVX2) against the scalar reference, bit for bit (no GPU, no weights)
+add_executable(q4_moe_cpu_fast_test ${engine_root}/tests/q4lite/q4_moe_cpu_fast_test.cpp)
+target_include_directories(q4_moe_cpu_fast_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(q4_moe_cpu_fast_test PRIVATE q4lite_core)
+add_test(NAME q4_moe_cpu_fast_test COMMAND q4_moe_cpu_fast_test)
 
 # the CUDA reserve of a start with the MTP drafter follows the chunk and the context (header only, no GPU)
 add_executable(q4_mtp_reserve_test ${engine_root}/tests/q4lite/q4_mtp_reserve_test.cpp)

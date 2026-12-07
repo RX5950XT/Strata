@@ -515,6 +515,15 @@ void PeerExperts::join_and_add(int il, int N, float* d0_y, cudaStream_t s0) {
     k_add_peer_y<<<(total + 255) / 256, 256, 0, s0>>>(d0_y, P.h_y_d0, total);
 }
 
+void peer_db_send(const float* xr, const int* ridx, const float* rw, float* h_xr, int* h_ridx, float* h_rw, int n_x, int n_r, uint32_t* h_in_flag, const uint32_t* h_target,
+                  cudaStream_t s) {
+    k_peer_send<<<1, 256, 0, s>>>(xr, ridx, rw, h_xr, h_ridx, h_rw, n_x, n_r, h_in_flag, h_target);
+}
+
+void peer_db_wait_add(float* y, const float* h_y, int n_x, const uint32_t* h_out_flag, const uint32_t* h_target, cudaStream_t s) {
+    k_peer_wait_add<<<1, 256, 0, s>>>(y, h_y, n_x, h_out_flag, h_target);
+}
+
 std::string PeerExperts::report() const {
     if (!p_ || !p_->active) return "peer GPU: inactive";
     char b[256];

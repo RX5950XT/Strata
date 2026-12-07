@@ -4,8 +4,9 @@
 bool tc8_available(int dev) { return grouped_tc_available(dev); }   // wave32 WMMA: gfx11 / gfx12
 #else
 bool tc8_available(int dev) {
-    int maj = 0;
-    return cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess && maj >= 8;
+    int maj = 0, mnr = 0;   // sm_80+: m16n8k32; sm_75 (Turing): the same tile on m8n8k16 (q4_moe_i8_dev.inc mma16832_s8)
+    return cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess && cudaDeviceGetAttribute(&mnr, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess &&
+           (maj >= 8 || (maj == 7 && mnr >= 5));
 }
 #endif
 

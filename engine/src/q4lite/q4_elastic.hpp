@@ -24,6 +24,7 @@
 namespace strata::q4lite {
 
 class Q4File;
+class CpuExperts;
 
 // physical 2 MiB chunks the KV pools borrow from the expert tier (and give back); a chunk is the driver's allocation handle
 struct ChunkPool {
@@ -87,6 +88,8 @@ public:
     bool set_peer_mask(const std::vector<uint8_t>& mask, std::string& err);
     // the RAM-tier experts the peer GPU computes (mode 1: all of them, 2: every other one, 0: none); kept in step at every publish
     bool set_peer_host(PeerExperts* peer, int mode, std::string& err);
+    // the CPU computes the RAM-tier experts cpu->owns() picks (q4_cpu_experts.hpp); kept in step at every publish
+    bool set_cpu(CpuExperts* cpu, std::string& err);
     std::string report() const;
 
 private:

@@ -11,6 +11,7 @@
 //   --mtp MTP.strata [--spec K] [--mtp-vocab N (draft head over the first N token ids, default 65536, 0 = all)] [--spec-eager]         speculative decoding (K drafts per round, 1..3, default 2) for --ids ... --gen N (greedy: the ids are the plain greedy ones)
 //   --prompts FILE --gen N [--mtp ...]  one comma-separated id list per line: plain greedy, then (with --mtp) speculative, compared, with tok/s and the acceptance per step
 // Options: --kv fp16|int8|fp8|k8v4|q4_0 (fp16) --max-tokens N (256) --max-ctx N (8192) --device N --top K (256) --capture-dir DIR --version
+//          --cpu-experts N|auto|off (off) --cpu-share auto|F (auto): with experts in RAM, N CPU threads compute that share of them beside the GPU (q4_cpu_experts.hpp)
 #include "strata/ling32/ling32_json.hpp"
 #include "strata/q4lite/q4_file.hpp"
 
@@ -23,6 +24,7 @@
 #include "q4_serve_batch.hpp"
 #include "q4_elastic.hpp"
 #include "q4_peer.hpp"
+#include "q4_cpu_experts.hpp"
 #include "strata/core/vmm.hpp"
 #include "q4_kv_elastic.hpp"
 #include "strata/platform/memory.hpp"
@@ -47,6 +49,7 @@
 #include <numeric>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef Q4LITE_VERSION
@@ -91,6 +94,8 @@ struct Opts {
     uint64_t vram_reserve_mb = 640;     // --vram-reserve MB
     int parallel = 1;                   // --parallel N (--batch / --slots): batch slots
     std::string expert_gpu = "off";     // --expert-gpu DEV: second CUDA GPU for host-spilled experts ("off" or device index)
+    std::string cpu_experts = "off";    // --cpu-experts N|auto|off: CPU worker threads that compute a share of the RAM-tier experts (q4_cpu_experts.hpp); auto: physical cores - 2
+    std::string cpu_share = "auto";     // --cpu-share auto|F: the fraction of the RAM-tier experts the CPU owns (auto calibrates from the host's speed; STRATA_Q4_CPU_SHARE overrides)
     bool par_test = false;
     int embed_host = -1;                // --embed-host on|off|auto
     std::string expert_order = "strp";  // --expert-order strp|id
@@ -153,6 +158,8 @@ bool parse_args(int argc, char** argv, Opts& o) {
         else if (a == "--max-context") o.max_ctx = std::atoi(next());
         else if (a == "--gpu") o.device = std::atoi(next());
         else if (a == "--expert-gpu") o.expert_gpu = next();
+        else if (a == "--cpu-experts") o.cpu_experts = next();
+        else if (a == "--cpu-share") o.cpu_share = next();
         else if (a == "--eos") o.eos_csv = next();
         else if (a == "--vram-budget") o.vram_budget_gb = std::atof(next());
         else if (a == "--expert-frac") o.expert_frac = std::atof(next());
@@ -389,6 +396,14 @@ int main(int argc, char** argv) {
         std::string derr;
         const bool dok = f.validate_directory(derr);
         std::printf("expert directory: %s%s\n", dok ? "ok" : "BAD: ", dok ? "" : derr.c_str());
+        if (dok) {   // which superblock codes the experts use (gate/up and down): the CPU expert helper's speed depends on them
+            long gu[16] = {}, dn[16] = {};
+            for (int il = 0; il < f.cfg().n_layers; ++il)
+                for (int eid = 0; eid < f.cfg().n_exp; ++eid) { ++gu[f.expert(il, eid).gu_code_id & 15]; ++dn[f.expert(il, eid).dn_code_id & 15]; }
+            std::printf("expert codes (code: gate/up, down):");
+            for (int c = 0; c < 16; ++c) if (gu[c] || dn[c]) std::printf("  %d: %ld, %ld", c, gu[c], dn[c]);
+            std::printf("\n");
+        }
         std::printf("%s", describe_profile(f).c_str());
         std::printf("prefill chunk limit: %d tokens (--max-tokens above it is clamped; attention kernel limit)\n", kMaxChunk);
         return dok ? 0 : 1;
@@ -458,6 +473,7 @@ int main(int argc, char** argv) {
     std::printf("q4lite: mixers state arena %.1f MiB for %d slot(s)\n", eng.state_bytes() / 1048576.0, eng.slots());
     ElasticExperts el_experts;
     PeerExperts peer_experts;
+    CpuExperts cpu_experts;   // after el_experts: its threads stop before the pinned copy they read goes away
     if (el_mode == 1) {
         const uint64_t freeb = q4_free_device_bytes(o.device);
         ElasticOptions eopt;
@@ -506,6 +522,29 @@ int main(int argc, char** argv) {
                     if (!el_experts.set_peer_host(&peer_experts, peer_host, err)) { std::fprintf(stderr, "peer RAM tier: %s\n", err.c_str()); return 1; }
                     model.peer = &peer_experts;
                     std::printf("%s\n", peer_experts.report().c_str());
+                }
+            }
+        }
+        if (o.cpu_experts != "off" && o.cpu_experts != "0" && model.experts_host > 0) {
+            if (model.peer) std::printf("CPU experts: off (the second GPU takes the RAM-tier experts)\n");
+            else if (model.stager) std::printf("CPU experts: off (the SSD tier is on)\n");
+            else {
+                int threads = std::atoi(o.cpu_experts.c_str());
+                if (o.cpu_experts == "auto") {
+                    const unsigned hw = std::thread::hardware_concurrency();
+                    threads = std::max(1, static_cast<int>(hw >= 8 ? hw / 2 : hw) - 2);   // logical / 2 = physical cores on SMT machines; two left for the host thread and the system
+                }
+                std::string share_s = o.cpu_share;
+                if (const char* cs = std::getenv("STRATA_Q4_CPU_SHARE"); cs && *cs) share_s = cs;
+                const bool auto_share = (share_s == "auto");
+                const double share = auto_share ? 0.0 : std::atof(share_s.c_str());
+                if (threads > 0 && (auto_share || share > 0.0)) {
+                    if (!cpu_experts.init(model, threads, share, err)) { std::fprintf(stderr, "strata-q4-lite: warning: %s (continuing without)\n", err.c_str()); }
+                    else if (!el_experts.set_cpu(&cpu_experts, err)) { std::fprintf(stderr, "CPU experts: %s\n", err.c_str()); return 1; }
+                    else {
+                        model.peer = &cpu_experts;
+                        std::printf("%s\n", cpu_experts.report().c_str());
+                    }
                 }
             }
         }
@@ -719,7 +758,7 @@ int main(int argc, char** argv) {
                 done += n;
             }
             const double pf = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            if (eo.profile) eng.profile_report(true);
+            if (eo.profile) std::printf("prefill profile (ms per forward call, %d-token chunks):\n%s", eo.max_tokens, eng.profile_report(true).c_str());
             auto t1 = std::chrono::steady_clock::now();
             for (int g = 0; g < o.gen; ++g) {
                 out.push_back(cur);
@@ -840,6 +879,7 @@ int main(int argc, char** argv) {
             for (int j = 0; j < o.spec; ++j) std::printf(" step%d %.3f", j + 1, tot.tried[j] ? double(tot.accepted[j]) / tot.tried[j] : 0.0);
             std::printf("\n");
         }
+        if (cpu_experts.active()) std::printf("%s\n", cpu_experts.report().c_str());
         return n_same == n_run ? 0 : 3;
     }
 

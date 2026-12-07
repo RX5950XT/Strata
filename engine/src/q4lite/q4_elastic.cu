@@ -1,5 +1,6 @@
 // src/q4lite/q4_elastic.cu - see q4_elastic.hpp.
 #include "q4_elastic.hpp"
+#include "q4_cpu_experts.hpp"
 
 #include "strata/core/vmm.hpp"
 #include "strata/platform/direct_file.hpp"
@@ -91,6 +92,8 @@ struct ElasticExperts::Impl {
     PeerExperts* peer = nullptr;               // set_peer_host: the peer GPU also reads RAM-tier experts over its own PCIe link
     int peer_host = 0;                         // 0 none, 1 all RAM-tier experts, 2 every other one (by key)
     std::vector<const uint8_t*> peer_host_tab; // [key]: the pinned address of a RAM-tier expert the peer computes, else nullptr
+    CpuExperts* cpu = nullptr;                 // set_cpu: the CPU computes the RAM-tier experts it owns
+    std::vector<const uint8_t*> cpu_tab;       // [key]: the pinned address of a RAM-tier expert the CPU computes, else nullptr
     int n_ssd = 0, n_exp = 0;
     std::vector<uint64_t> file_off;            // per key: offset in Section 4 of the file
     uint64_t file_base = 0;
@@ -137,17 +140,20 @@ struct ElasticExperts::Impl {
         const uint8_t* vbase = range.base();
         const bool ph = peer && peer_host > 0;
         if (ph) peer_host_tab.assign(static_cast<size_t>(n_exp_total), nullptr);
+        if (cpu) cpu_tab.assign(static_cast<size_t>(n_exp_total), nullptr);
         for (int64_t k = 0; k < n_exp_total; ++k) {
             const size_t z = static_cast<size_t>(k);
             if (end[z] <= prefix) h_tab[z] = vbase + off[z];
             else if (!peer_mask.empty() && peer_mask[z]) h_tab[z] = nullptr;
             else if (!is_ssd.empty() && is_ssd[z]) h_tab[z] = slot_of[z] >= 0 ? ring + static_cast<size_t>(slot_of[z]) * stride : nullptr;
             else if (ph && (peer_host == 1 || (z & 1))) { h_tab[z] = nullptr; peer_host_tab[z] = ap(off[z]); }   // the peer GPU reads it over its own link
+            else if (cpu && cpu->owns(static_cast<uint32_t>(z))) { h_tab[z] = nullptr; cpu_tab[z] = ap(off[z]); }   // the CPU computes it from the pinned copy
             else h_tab[z] = ap(off[z]);
         }
         cudaError_t e = cudaMemcpy(d_tab, h_tab, static_cast<size_t>(n_exp_total) * sizeof(void*), cudaMemcpyHostToDevice);
         if (e != cudaSuccess) { err = cu_msg(e, "slab table upload"); return false; }
         if (ph && !peer->set_host_table(peer_host_tab, err)) return false;
+        if (cpu && !cpu->set_tables(std::vector<const uint8_t*>(h_tab, h_tab + n_exp_total), cpu_tab, err)) return false;
         int nv = 0;
         uint64_t bv = 0;
         for (int64_t k = 0; k < n_exp_total; ++k) {
@@ -717,6 +723,12 @@ bool ElasticExperts::set_peer_host(PeerExperts* peer, int mode, std::string& err
     if (!p_ || !p_->arena || mode <= 0 || !peer) return true;
     p_->peer = peer;
     p_->peer_host = mode;
+    return p_->publish(p_->prefix_bytes(mapped_, gran_), err);
+}
+
+bool ElasticExperts::set_cpu(CpuExperts* cpu, std::string& err) {
+    if (!p_ || !p_->arena || !cpu) return true;
+    p_->cpu = cpu;
     return p_->publish(p_->prefix_bytes(mapped_, gran_), err);
 }
 

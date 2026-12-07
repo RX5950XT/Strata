@@ -307,6 +307,20 @@ Balanced 同樣四題：一般解碼 66.0、DFlash2 94.8 tok/s。
 
 **看圖**：經 `server.py` 送一張「左紅圓、右藍方」的圖，Compact 和 Balanced 都答對（「a red circle on the left and a blue square on the right」）。
 
+**單卡放不下全部專家時，讓 CPU 幫忙算一部分（`--cpu-experts`、`--cpu-share`）**：預設關閉（`off`），只在單卡、走 elastic tier、沒有第二張卡也沒有開 SSD tier、且有專家留在系統記憶體時作用。打開後（例如 `--cpu-experts auto` 或 `--cpu-experts 6`），CPU 工作執行緒會用 AVX2＋FMA 算完自己分到的 RAM 層專家（8 種壓縮格式 `S1.5`～`S8_K`、`E8P` 與標準版逐位元一致，由 `q4_moe_cpu_fast_test` 驗證），同時顯卡照常算顯卡上與剩下的專家，兩邊平行進行；讀長 prompt（超過 16 個 token）照舊全交給顯卡。`--cpu-share` 預設 `auto`（開機時花不到 1 ms 試算 RAM 層主要格式來估算分工比例，也可以直接填 `0.25`、`0.5` 或用 `STRATA_Q4_CPU_SHARE` 覆蓋）。
+
+實測（2026-12-07，Ryzen 7 5700X、RTX 3060 Ti 單卡 `--vram-budget 1` 讓約九成 Compact 專家留在 7.0 GiB 系統記憶體，int8 KV、上限 4K、3 題短 prompt 各生 64 個 token，貪婪解碼；背景有另一支面板 server 在跑，數字會隨背景負載浮動）：
+
+| 設定 | 3 題解碼（tok/s） | CPU 每層耗時 | 備註 |
+|---|---|---|---|
+| 關（預設） | 23.9 / 24.5 / 25.5 | — | 全部 RAM 專家由 GPU 經 PCIe 讀 |
+| `--cpu-experts 6 --cpu-share 0.25` | 26.4 / 27.1 / 28.2 | 206 µs | 穩快約 10% |
+| `--cpu-experts 6 --cpu-share 0.50` | 29.1 / 28.3 / 16.7* | 377 µs | 最高快約 16–21%（`*` 遇背景負載） |
+| `--cpu-experts 8 --cpu-share 0.50` | 29.9 / 27.5 / 21.5* | 346 µs | 最高 29.9 tok/s |
+| `--cpu-experts auto`＋DFlash2（`share 0.36`） | 一般 28.2 / 27.4 / 25.3；DF2 29.3 / 17.7 / 30.1 | 374 µs | 3/3 題輸出相同；對照關掉時一般 24.6 / 25.4 / 11.5*、DF2 26.2 / 15.7 / 10.2* |
+
+單題生 128 個 token 比對輸出，開與不開前 128/128 個字完全相同（另一兩題因 GPU 與 CPU 結果加總順序不同，分別在第 55 與 66 字分岔，與雙卡模式同原因）。單執行緒單專家計算速度（`q4_moe_cpu_fast_test`，5700X）：code 1（S1.5）458 µs（1.56 GB/s）、code 2 214 µs（4.01 GB/s）、code 3 298 µs（4.21 GB/s）、code 4 223 µs（7.38 GB/s）、code 5 298 µs（6.84 GB/s）、code 6 313 µs（7.78 GB/s）、code 7（E8P）380 µs（2.26 GB/s）、code 8 241 µs（13.35 GB/s）。
+
 ## 為什麼接在 pool hook
 
 每一層的 CPU 交接流程本來就長這樣：GPU0 用 doorbell 把 `x` 和 miss 清單寫進 mapped pinned 記憶體，host 執行緒呼叫 `pool(...)` 算完 miss，把結果寫進 `y_miss`，最後設定 `flag`，GPU0 才接著往下跑（`src/core/session.cpp:915`、`:678`；`src/core/verify.cpp` 的 verify window 也是同一種形狀，走 `drive_pool_multi`）。
