@@ -54,4 +54,10 @@ private:
     Impl* p_ = nullptr;
 };
 
+// The doorbell kernels of the peer path, for a helper beside the primary GPU (q4_cpu_experts.hpp): copy (xr, ridx, rw) into a mapped pinned slot and ring the
+// helper (in_flag = *target); wait until the helper rings back (out_flag >= *target) and add its y.  Pointers are the primary GPU's views of mapped pinned memory.
+void peer_db_send(const float* xr, const int* ridx, const float* rw, float* h_xr, int* h_ridx, float* h_rw, int n_x, int n_r, uint32_t* h_in_flag, const uint32_t* h_target,
+                  cudaStream_t s);
+void peer_db_wait_add(float* y, const float* h_y, int n_x, const uint32_t* h_out_flag, const uint32_t* h_target, cudaStream_t s);
+
 }  // namespace strata::q4lite

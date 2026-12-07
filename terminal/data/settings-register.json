@@ -47485,6 +47485,72 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_Q4_CPU_SHARE",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/q4lite/q4_main.cpp",
+     "line": 538,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "float",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "opt-in",
+   "owner": "q4lite",
+   "note": "q4_main.cpp: fraction (0..1] or 'auto' of RAM-tier experts computed by CPU worker threads when --cpu-experts is enabled. Overrides --cpu-share.",
+   "retire_after": "",
+   "retired_in": "",
+   "first_commit": "",
+   "first_date": "2026-12-07",
+   "since": "v0.2.28",
+   "last_commit": "",
+   "last_date": "2026-12-07"
+  },
+  {
+   "name": "STRATA_Q4_CPU_SIMD",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/q4lite/q4_moe_cpu_fast.cpp",
+     "line": 27,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "q4lite",
+   "note": "q4_moe_cpu_fast.cpp: set to 0 to disable the AVX2+FMA CPU expert kernel and fall back to the scalar cpu::dot_row reference (tests and A/B).",
+   "retire_after": "",
+   "retired_in": "",
+   "first_commit": "",
+   "first_date": "2026-12-07",
+   "since": "v0.2.28",
+   "last_commit": "",
+   "last_date": "2026-12-07"
+  },
+  {
    "name": "STRATA_Q4_DENSE_TN",
    "backends": [
     "cuda-hip"
