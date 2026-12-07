@@ -6,8 +6,7 @@
 - [x] 檢查（Windows、低優先權）：snapshot 80、py-serve、docs、cmake-cpu、host-typecheck／build 過；py-tests 5920 過，7 個只在 PowerShell（`NO_COLOR=1`、WSL bash 在 PATH 前）失敗，Git Bash 全過；py-tools 2446 過（2 個同屬環境）；host-test 2545 過，偶發 1 個（負載高，單跑過）。
 - [x] Node 24 可攜版 `C:\Users\rx595\.local\node24`（host 檢查要 ≥24.12），跑 host 檢查時放 PATH 前面。q4lite 編譯：PowerShell `cmd /c "call ...Community\VC\Auxiliary\Build\vcvars64.bat & ninja -j1 strata-q4-lite"`。
 - [x] Kaggle `tools/kaggle/strata_qwen4_t4x2.py`（docs/KAGGLE_T4.md）：T4 長 prompt 修好；Compact 單 T4 32K 讀 341 tok/s、解碼 34.6／DFlash2 41.0；Balanced 雙 T4 32K 311、35.3／38.1。2 卡預設仍 Balanced（量化較好），`TIER=Compact` 快約 8%。T4 上 204,800 上下文沒實測。
-- [x] `strata-q4-lite` CPU 協助計算 RAM 層專家（`--cpu-experts`／`--cpu-share auto|F`，預設關，分支 `perf/t4`）：8 種格式 AVX2＋FMA 逐位元一致（Windows＋Linux 均過），3060 Ti 單卡 Compact 約九成專家在 RAM 時解碼 23.9–25.5 → 最高 29.9 tok/s（+16–21%），DFlash2 3/3 題輸出相同；CUDA 與 WSL HIP 均編過、`docs` 7/7 過。12/08 試過「每 32 步依實測 token 時間微調分量」：交錯 4 輪中位數 26.2 vs 啟動校準 26.8 tok/s（不開 19.9），沒更快已撤掉。本機量測受使用者 server（雙卡）干擾，需交錯多跑取中位數。Kaggle 佇列加了 `000c-cpu-experts`（T4 主機 CPU 對照）。
-- [ ] Kaggle `rx5950xt/strata-qwen4-t4-worker` 持續排隊（QUEUED），拿到後依序跑 000–004 並做 T4×2 prefill／DFlash2／decode 最佳化，完成後合併 `perf/t4` 並清理 relay／cloudflared。
+- [x] `strata-q4-lite` CPU 協助計算 RAM 層專家（`--cpu-experts`／`--cpu-share auto|F`，預設關，已併 main）：8 種格式 AVX2＋FMA 逐位元一致（Windows＋Linux 均過），3060 Ti 單卡 Compact 約九成專家在 RAM 時解碼 23.9–25.5 → 最高 29.9 tok/s（+16–21%），DFlash2 3/3 題輸出相同；CUDA 與 WSL HIP 均編過。12/08 試過每 32 步動態微調分量（中位數 26.2 vs 啟動校準 26.8 tok/s），沒更快已撤掉。Kaggle T4×2 worker 排隊超過 15 小時暫緩，relay／cloudflared／暫存 gist／排隊 kernel 已清乾淨。
 - [ ] Inkling 兩個上游預設的測試（預設 context、`--kv auto`）是跳過不是移植：fork 保留自己的 Inkling 引擎。
 
 # Qwen4 Balanced 雙卡＋長上下文實測（12/06，main）
