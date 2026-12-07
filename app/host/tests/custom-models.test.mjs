@@ -162,9 +162,10 @@ test('the display name starts from the check, else the file name, and is cleaned
   assert.equal(customTarget('/m/x.strata', '/m', true), '/m/x.strata');
   assert.equal(customTarget('/m', '/m', true), '/m');
   assert.equal(customTarget('/m/x.gguf', '/m', false), '/m');
-  assert.deepEqual([customGroupOf('qwen'), customGroupOf('unsloth'), customGroupOf('qwen36'), customGroupOf('hy4-flash'), customGroupOf('inkling-2-mini'), customGroupOf('ornith'), customGroupOf('x')], ['qwen3.8', 'qwen3.8', 'qwen3.6', 'hy4-flash', 'inkling-2-mini', 'qwen3.6', undefined]);
+  assert.deepEqual([customGroupOf('qwen'), customGroupOf('unsloth'), customGroupOf('qwen36'), customGroupOf('hy4-flash'), customGroupOf('inkling-2-mini'), customGroupOf('qwen4-35b-a3b'), customGroupOf('ling-3.2-air'), customGroupOf('ornith'), customGroupOf('x')], ['qwen3.8', 'qwen3.8', 'qwen3.6', 'hy4-flash', 'inkling-2-mini', 'qwen4-35b-a3b', 'ling-3.2-air', 'qwen3.6', undefined]);
   assert.deepEqual(CUSTOM_FILE_TYPES['hy4-flash'], ['strata']);
   assert.deepEqual(CUSTOM_FILE_TYPES['inkling-2-mini'], ['strata', 'gguf']);
+  assert.deepEqual(CUSTOM_FILE_TYPES['qwen4-35b-a3b'], ['strata', 'gguf']);
 });
 
 test('the chat picker names a custom build by its display name', async () => {
