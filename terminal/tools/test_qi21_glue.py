@@ -6,6 +6,7 @@ Tensor<float>::mean).  Compiled twice (-O2; -O3 -ffp-contract=fast: the file mus
 
     python -m pytest tools/test_qi21_glue.py"""
 import shutil
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -15,6 +16,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 CXX = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
+# Windows: the C++ runtime goes into the program, so it does not load another toolchain's libstdc++-6.dll that is earlier on PATH
+# (Git for Windows ships one; the program then stops with 0xC0000139, entry point not found).
+CXX_RUNTIME = ["-static-libstdc++", "-static-libgcc"] if sys.platform == "win32" and CXX and "clang" not in CXX.lower() else []
 F = np.float32
 
 
@@ -47,7 +51,7 @@ class GlueMatchesSdcpp(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             t = Path(td)
             exe = t / "strata-glue-check"
-            r = subprocess.run([CXX, "-std=c++17", *flags, "-I", str(ROOT.parent / "engine" / "include"),
+            r = subprocess.run([CXX, "-std=c++17", *CXX_RUNTIME, *flags, "-I", str(ROOT.parent / "engine" / "include"),
                                 str(ROOT.parent / "engine" / "src" / "image" / "pipeline" / "qi21_glue.cpp"),
                                 str(ROOT.parent / "engine" / "src" / "image" / "pipeline" / "qi21_glue_check_main.cpp"), "-o", str(exe)],
                                capture_output=True, text=True, timeout=300)

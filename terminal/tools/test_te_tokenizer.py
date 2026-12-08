@@ -11,6 +11,7 @@ the tokenizer with the system C++ compiler and gives it only the merges those ca
 import base64
 import json
 import shutil
+import sys
 import struct
 import subprocess
 import tempfile
@@ -20,6 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tools" / "image" / "gate" / "data"
 CXX = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
+# Windows: the C++ runtime goes into the program, so it does not load another toolchain's libstdc++-6.dll that is earlier on PATH
+# (Git for Windows ships one; the program then stops with 0xC0000139, entry point not found).
+CXX_RUNTIME = ["-static-libstdc++", "-static-libgcc"] if sys.platform == "win32" and CXX and "clang" not in CXX.lower() else []
 
 
 @unittest.skipUnless(CXX, "no C++ compiler")
@@ -29,7 +33,7 @@ class TokenizerMatchesSdcpp(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         d = Path(cls.tmp.name)
         cls.exe = d / "strata-te-tokens"
-        r = subprocess.run([CXX, "-std=c++17", "-O2", "-I", str(ROOT.parent / "engine" / "include"), "-I", str(ROOT.parent / "engine" / "src" / "image" / "te"),
+        r = subprocess.run([CXX, "-std=c++17", *CXX_RUNTIME, "-O2", "-I", str(ROOT.parent / "engine" / "include"), "-I", str(ROOT.parent / "engine" / "src" / "image" / "te"),
                             str(ROOT.parent / "engine" / "src" / "image" / "te" / "qwen2_tok.cpp"),
                             str(ROOT.parent / "engine" / "src" / "image" / "te" / "qwen2_tok_main.cpp"), "-o", str(cls.exe)],
                            capture_output=True, text=True, timeout=600)

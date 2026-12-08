@@ -231,7 +231,7 @@ class NoBrowser(unittest.TestCase):
     def test_on_a_start(self):
         cmd, out, _ = self.start_cmd({})
         self.assertIn("--open", cmd)                                      # the default, as before
-        self.assertIn("control panel" if setup.WIN else "the browser opens when it is ready", out)
+        self.assertIn("the browser opens when it is ready", out)
         cmd, out, _ = self.start_cmd({"open_browser": False})
         self.assertNotIn("--open", cmd)
         self.assertNotIn("the browser opens", out)

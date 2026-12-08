@@ -8,6 +8,7 @@ fuse).  No GPU, no sd.cpp, no model file.
 
     python -m pytest tools/test_qi21_sampler.py"""
 import shutil
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -15,6 +16,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CXX = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
+# Windows: the C++ runtime goes into the program, so it does not load another toolchain's libstdc++-6.dll that is earlier on PATH
+# (Git for Windows ships one; the program then stops with 0xC0000139, entry point not found).
+CXX_RUNTIME = ["-static-libstdc++", "-static-libgcc"] if sys.platform == "win32" and CXX and "clang" not in CXX.lower() else []
 FIXTURE = ROOT / "tools" / "image" / "gate" / "data" / "qi21_sampler_fixture.bin"
 
 
@@ -23,7 +27,7 @@ class SamplerMatchesSdcpp(unittest.TestCase):
     def build_and_check(self, flags):
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / "strata-sampler-check"
-            r = subprocess.run([CXX, "-std=c++17", *flags, "-I", str(ROOT.parent / "engine" / "include"),
+            r = subprocess.run([CXX, "-std=c++17", *CXX_RUNTIME, *flags, "-I", str(ROOT.parent / "engine" / "include"),
                                 str(ROOT.parent / "engine" / "src" / "image" / "sample" / "qi21_sampler.cpp"),
                                 str(ROOT.parent / "engine" / "src" / "image" / "sample" / "qi21_sampler_check_main.cpp"), "-o", str(exe)],
                                capture_output=True, text=True, timeout=300)

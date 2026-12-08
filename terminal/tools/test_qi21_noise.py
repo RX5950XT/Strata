@@ -16,6 +16,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CXX = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
+# Windows: the C++ runtime goes into the program, so it does not load another toolchain's libstdc++-6.dll that is earlier on PATH
+# (Git for Windows ships one; the program then stops with 0xC0000139, entry point not found).
+CXX_RUNTIME = ["-static-libstdc++", "-static-libgcc"] if sys.platform == "win32" and CXX and "clang" not in CXX.lower() else []
 
 
 @unittest.skipUnless(CXX, "no C++ compiler")
@@ -28,7 +31,7 @@ class NoiseMatchesSdcppX86(unittest.TestCase):
             subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tools" / "image" / "sdcpp_noise" / "apply.py"),
                             "--prepare", str(inc)], check=True, capture_output=True)
             exe = Path(td) / "strata-noise-check"
-            r = subprocess.run([CXX, "-std=c++17", "-O2", "-I", str(ROOT.parent / "engine" / "include"),
+            r = subprocess.run([CXX, "-std=c++17", *CXX_RUNTIME, "-O2", "-I", str(ROOT.parent / "engine" / "include"),
                                 "-I", str(ROOT / "tools" / "image" / "sdcpp_noise"), "-I", str(inc),
                                 str(ROOT.parent / "engine" / "src" / "image" / "noise" / "qi21_noise.cpp"),
                                 str(ROOT.parent / "engine" / "src" / "image" / "noise" / "qi21_noise_check_main.cpp"), "-o", str(exe)],

@@ -19,9 +19,12 @@ static void check(bool ok, const char* why) { if (!ok) throw std::runtime_error(
 
 static std::string narrow(const std::wstring& w, UINT cp, bool* lossless) {
     BOOL used_default = FALSE;
-    const int n = WideCharToMultiByte(cp, 0, w.c_str(), (int) w.size(), nullptr, 0, nullptr, cp == CP_UTF8 ? nullptr : &used_default);
+    // WC_NO_BEST_FIT_CHARS: without it a letter the code page lacks becomes a look-alike (e-acute becomes "e" on code page 950) and
+    // used_default stays FALSE, so the test took a folder name that the ANSI bytes do not name and the ANSI open failed.
+    const DWORD flags = cp == CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS;
+    const int n = WideCharToMultiByte(cp, flags, w.c_str(), (int) w.size(), nullptr, 0, nullptr, cp == CP_UTF8 ? nullptr : &used_default);
     std::string s((size_t) n, '\0');
-    WideCharToMultiByte(cp, 0, w.c_str(), (int) w.size(), s.data(), n, nullptr, cp == CP_UTF8 ? nullptr : &used_default);
+    WideCharToMultiByte(cp, flags, w.c_str(), (int) w.size(), s.data(), n, nullptr, cp == CP_UTF8 ? nullptr : &used_default);
     if (lossless != nullptr) *lossless = !used_default;
     return s;
 }

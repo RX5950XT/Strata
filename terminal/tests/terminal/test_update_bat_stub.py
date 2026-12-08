@@ -56,14 +56,19 @@ class Run(unittest.TestCase):
                 swap = 'del "%~dp0UPDATE.bat"\r\ncopy /y "%~dp0UPDATE.new" "%~dp0UPDATE.bat" >nul\r\n'
             (folder / "START-HERE.bat").write_bytes(("@echo off\r\necho fake-start-here %*\r\n" + swap + "exit /b 0\r\n").encode("ascii"))
             env = {k: v for k, v in os.environ.items() if k != "NoDefaultCurrentDirectoryInExePath"}
-            done = subprocess.run(["cmd", "/c", str(folder / "UPDATE.bat")], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                  cwd=d, env=env, timeout=60)
+            # cmd writes its messages in the console's OEM code page and in the language of Windows (950 and Chinese on a Taiwanese PC)
+            done = subprocess.run(["cmd", "/c", str(folder / "UPDATE.bat")], stdin=subprocess.DEVNULL, capture_output=True, encoding="oem",
+                                  errors="replace", cwd=d, env=env, timeout=60)
         return done
 
     def test_without_the_stub_the_old_file_ends_with_the_error_and_exit_1(self):
         done = self.run_update(None)                                    # the reproduction of K6
         self.assertEqual(done.returncode, 1)
-        self.assertIn("The batch file cannot be found.", done.stderr)
+        lines = [line for line in done.stderr.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 2, done.stderr)                    # "The batch file cannot be found." twice, in the language of Windows
+        self.assertEqual(lines[0], lines[1], done.stderr)
+        if lines[0].isascii():
+            self.assertIn("The batch file cannot be found.", done.stderr)
 
     def test_with_the_stub_it_ends_cleanly(self):
         done = self.run_update(STUB.read_bytes())
