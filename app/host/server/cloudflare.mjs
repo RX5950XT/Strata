@@ -23,7 +23,7 @@ export function createCloudflare({ origin, originUrl, hasKey, changed = () => {}
     return { kind: other.kind, others, own, message: own.length ? ownTunnelMessage(own) : otherTunnelMessage(others) };
   }
   async function lookForOther() { try { other = await findRunning({ exclude: [child?.pid] }); } catch { other = null; } return other; }
-  async function inspect() { binary = await locate(); await lookForOther(); changed(state()); return state(); }
+  async function inspect() { [binary] = await Promise.all([locate(), lookForOther()]); changed(state()); return state(); }   // both start programs: side by side
   async function prepare() {
     if (busy) throw new Error('Connector setup is already in progress.');
     busy = true;

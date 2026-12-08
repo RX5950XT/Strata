@@ -51,8 +51,8 @@ export async function detect({ force = false } = {}) {
   // os.freemem() ignores reclaimable pages, which reads as "0 GB free" on macOS.
   const freeGb = forced?.freeGb ?? (await availableMemoryGb(platform)) ?? os.freemem() / 1024 ** 3;
 
-  const cpu = await detectCpu(platform);
-  const gpus = forced?.gpus ?? await detectGpus(platform, totalGb);
+  // The probes start their own programs (PowerShell on Windows, about a second each): run them side by side, not one after another.
+  const [cpu, gpus] = await Promise.all([detectCpu(platform), forced?.gpus ?? detectGpus(platform, totalGb)]);
   const accelerator = pickAccelerator(gpus, cpu, totalGb);
 
   const hw = {
@@ -177,6 +177,7 @@ async function detectGpus(platform, totalGb) {
     }
   }
 
+  const videoControllers = platform==='win32' ? probe('powershell.exe',['-NoProfile','-NonInteractive','-Command',utf8Script('Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID | ConvertTo-Json -Compress')]) : null;
   const smi = await probe('nvidia-smi', ['--query-gpu=index,uuid,pci.bus_id,name,memory.total,driver_version','--format=csv,noheader,nounits']);
   gpus.push(...parseNvidiaDevices(smi));
   if(platform==='linux') {
@@ -187,7 +188,7 @@ async function detectGpus(platform, totalGb) {
     }
   }
   if(platform==='win32') {
-    const raw=await probe('powershell.exe',['-NoProfile','-NonInteractive','-Command',utf8Script('Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID | ConvertTo-Json -Compress')]);
+    const raw=await videoControllers;
     try {
       const parsed=JSON.parse(raw);
       const rows=(Array.isArray(parsed)?parsed:[parsed]).filter(row=>row?.Name&&!(/nvidia/i.test(row.Name)&&gpus.some(g=>g.vendor==='nvidia')));
