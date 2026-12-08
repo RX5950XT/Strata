@@ -23,6 +23,11 @@ const timeout=Number(process.env.STRATA_TEST_TIMEOUT_MS)||600000;
 /* The English-computer preload (scripts/test-locale.mjs), when it is there: a copy of this runner alone in a scratch suite (tests/test-runner-*.test.mjs) has none. */
 import {existsSync} from 'node:fs';
 const locale=existsSync(resolve(root,'scripts','test-locale.mjs'))?['--import','./scripts/test-locale.mjs']:[];
-const child=spawn(process.execPath,[...locale,'--test',`--test-timeout=${timeout}`,...process.argv.slice(2),...files],{cwd:root,stdio:'inherit',env});
+/* At most 6 test files at once (node's default is one per CPU thread less one): many files start a host, and each host start runs PowerShell
+   probes on Windows; 15 at once on a 16-thread PC made starts take over 10 s and the tests that wait 8-15 s for their host failed now and then
+   (Ryzen 7 5700X: default 1 run in 2-3 with a failure, 6 at once 3 of 3 clean in about 3 min). A PC with 7 threads or fewer keeps the default; --test-concurrency wins. */
+import {availableParallelism} from 'node:os';
+const concurrency=process.argv.some(a=>a.startsWith('--test-concurrency'))?[]:[`--test-concurrency=${Math.max(1,Math.min(6,availableParallelism()-1))}`];
+const child=spawn(process.execPath,[...locale,'--test',`--test-timeout=${timeout}`,...concurrency,...process.argv.slice(2),...files],{cwd:root,stdio:'inherit',env});
 child.on('error',error=>{console.error(error.message);process.exitCode=1;});
 child.on('exit',(code,signal)=>{process.exitCode=code??(signal?1:0);});
