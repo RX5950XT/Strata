@@ -349,7 +349,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26404,
+     "line": 26442,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -465,8 +465,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "53f59c0640",
-   "last_date": "2026-11-22",
+   "last_commit": "27c4aa3a2a",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "program",
    "note": "=2 is the default of a compute capability 12.x CUDA card with 16 GiB of memory or less (RTX 5050 to 5080 and laptop parts), decided by the main card; other cards keep it off; not bit-exact; one-card runs only; STRATA_ADAPT_FETCH=0 is the way back (BW-9 in RESULTS-BW-F.md: decode +4 to +43% by kind, hit rate 54.4 to 62.0%, KL ratio 0.948 [0.830, 1.063])",
@@ -487,7 +487,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26393,
+     "line": 26431,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -528,7 +528,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26392,
+     "line": 26430,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -563,7 +563,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26394,
+     "line": 26432,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -721,7 +721,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26360,
+     "line": 26398,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -852,7 +852,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 2385,
+     "line": 2386,
      "value": "\"1\""
     }
    ],
@@ -872,8 +872,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "0962a447f2",
-   "last_date": "2026-12-01",
+   "last_commit": "e7f49e5ec4",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "program",
    "note": "[reviewed] \"adaptive swap copies overlap the next window\"; measured gain, engine turns it off on layer splits. [checklist-143.md:9]",
@@ -917,8 +917,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "e7f49e5ec4",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "program",
    "note": "[auto] not documented for users; code default not readable from the call",
@@ -1015,7 +1015,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 2386,
+     "line": 2387,
      "value": "\"copy\""
     }
    ],
@@ -1421,8 +1421,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "22c39c9201",
+   "last_date": "2026-12-05",
    "status": "opt-in",
    "owner": "core",
    "note": "[auto] documented for users (docs/AMD_HIP.md:477), 8 more",
@@ -1799,7 +1799,7 @@
     "docs/DETAILS.md:1772",
     "docs/DGX_SPARK_LINUX.md:120",
     "docs/DGX_SPARK_LINUX.md:123",
-    "docs/QWEN4_35B.md:408"
+    "docs/QWEN4_35B.md:427"
    ],
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
@@ -1880,7 +1880,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4959,
+     "line": 4960,
      "value": "\"1\""
     }
    ],
@@ -1897,8 +1897,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "kernels/qsa_slots_parity.cpp",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:51=1; gfx1151 src/core/arch_defaults.cpp:81=1); opt-in elsewhere; the variable overrides it",
@@ -1937,8 +1937,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:52=1); opt-in elsewhere; the variable overrides it",
@@ -2051,8 +2051,8 @@
    "first_commit": "0f1738e611",
    "first_date": "2026-11-22",
    "since": "v0.2.20",
-   "last_commit": "0f1738e611",
-   "last_date": "2026-11-22",
+   "last_commit": "4f525ac3f6",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core/verify",
    "note": "PR #6548: multi-slot pre-sm_75 QSA decode attention batching",
@@ -2308,14 +2308,14 @@
     "docs/NVIDIA_V100.md:50",
     "docs/NVIDIA_V100.md:57",
     "docs/OLDER_GPUS.md:150",
-    "docs/QWEN4_35B.md:407",
-    "docs/QWEN4_35B.md:409"
+    "docs/QWEN4_35B.md:426",
+    "docs/QWEN4_35B.md:428"
    ],
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "53f59c0640",
-   "last_date": "2026-11-22",
+   "last_commit": "7928ec5d87",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[auto] on by default for some GPU architectures only (sm_86 src/core/nv_defaults.cpp:39=1; sm_60 src/core/nv_defaults.cpp:49=1); opt-in elsewhere; the variable overrides it",
@@ -2330,7 +2330,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 18598,
+     "line": 18612,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -2346,11 +2346,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1572"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "d5de391141",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "d9afe62258",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "program",
    "note": "Asynchronous batch commit (commit_slot_prefixes_async) behind the next drafting: 1 on, 0 off; never on Metal. Unset: off (0.1.75.1) unless, for the engine's main card, the #8211 parts are asked for (engine/include/strata/core/nv8211.hpp: STRATA_NV8211=1 on any NVIDIA card, or the card's architecture switch =1: STRATA_SM120_PERF=1 on a desktop RTX PRO 6000 / 5090 / 5080, STRATA_SM120_5070=1, STRATA_SM120_UNMEASURED=1, STRATA_SM121/89/86/70/60_PERF=1; never on HIP, Metal or SYCL). REVIEW-NV 2026-12-07.",
@@ -2399,8 +2399,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "0f1738e611",
-   "last_date": "2026-11-22",
+   "last_commit": "d9afe62258",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "the engine's own default (the parallel-request stack, bit-exact, QUAL-PAR): on with 2 or more batch slots on Linux CUDA (arch_defaults.cpp parallel_default_env_cuda, applied in generate.cpp) and on Windows gfx1151; NAME=0 turns it off; a value you set is kept",
@@ -2415,7 +2415,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22542,
+     "line": 22556,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -2449,7 +2449,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22364,
+     "line": 22378,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -2531,7 +2531,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17939,
+     "line": 17940,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -2548,8 +2548,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "50b2adf5e7",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "program",
    "note": "[auto] tunable with a built-in default 0.35 (src/program/generate.cpp:14211)",
@@ -2564,7 +2564,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17941,
+     "line": 17942,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -2597,7 +2597,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17940,
+     "line": 17941,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -2630,7 +2630,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 18068,
+     "line": 18070,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -2644,11 +2644,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "a92c03e32d",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "a92c03e32d",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "program",
    "note": "Minimum active slots for guarded fixed-layout batch graphs; requires STRATA_BATCH_SELF_COMMIT. Idle slot safety checks can fall back to the normal layout.",
@@ -2703,8 +2703,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "d9afe62258",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "the engine's own default (the parallel-request stack, bit-exact, QUAL-PAR): on with 2 or more batch slots on Linux CUDA (arch_defaults.cpp parallel_default_env_cuda, applied in generate.cpp) and on Windows gfx1151; NAME=0 turns it off; a value you set is kept",
@@ -2878,7 +2878,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 18639,
+     "line": 18653,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -2961,11 +2961,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "b8300cb0a7",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "b8300cb0a7",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "program",
    "note": "Opt-in with STRATA_WINDOW_MAX_T=16: use wide serial batch-MTP or DFlash2 windows on one device; per-slot native MTP drafts remain narrow.",
@@ -2994,11 +2994,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "fc309684ad",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "fc309684ad",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core",
    "note": "Overlap eligible single-stage batch PLE gathers with layer 0.",
@@ -3043,8 +3043,8 @@
    "first_commit": "0f1738e611",
    "first_date": "2026-11-22",
    "since": "v0.2.20",
-   "last_commit": "0f1738e611",
-   "last_date": "2026-11-22",
+   "last_commit": "1f30509dcc",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core/verify",
    "note": "PR #6548: streamed-KV QSA slot-group batching optimization",
@@ -3077,7 +3077,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 18074,
+     "line": 18076,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -3114,8 +3114,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "e50464b783",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "the engine's own default (the parallel-request stack, bit-exact, QUAL-PAR): on with 2 or more batch slots on Linux CUDA (arch_defaults.cpp parallel_default_env_cuda, applied in generate.cpp) and on Windows gfx1151; NAME=0 turns it off; a value you set is kept",
@@ -3154,8 +3154,8 @@
    "first_commit": "0f1738e611",
    "first_date": "2026-11-22",
    "since": "v0.2.20",
-   "last_commit": "0f1738e611",
-   "last_date": "2026-11-22",
+   "last_commit": "1f30509dcc",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core/verify",
    "note": "PR #6548: batched side-mixer dispatch across active slots",
@@ -3194,8 +3194,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "1f30509dcc",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "program",
    "note": "[reviewed] #5864, opt-in (off by default): =1 runs a batch slot's rows of one window (its token and its proposals) as one launch per layer (K/V append, indexer step, block scores, top-k, resolve, attention); unset, a launch per row. Measured on 2x RTX A6000, UD-Q4_K_XL, conversations of about 2K tokens, 3 turns per client, STRATA_PIPED_MTP=2 with and without it, 4 repeats: 1 / 2 / 4 / 8 clients 56.6 / 67.1 / 78.4 / 75.6 committed tok/s against 56.6 / 67.1 / 78.1 / 75.4 without; whether its run path was taken is not verified.",
@@ -3210,7 +3210,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17951,
+     "line": 17953,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -3224,11 +3224,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "766c6819d9",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "program",
    "note": "[reviewed] Snap batch slot draft rows to canonical ladder {1,4,8,16,24,32} in wide fused speculative mode to bound graph count; set =0 to disable. [engine/src/program/generate.cpp:17417]",
@@ -3243,7 +3243,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17945,
+     "line": 17947,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -3257,11 +3257,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "766c6819d9",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "program",
    "note": "[reviewed] Enable per-slot SuffixDrafter in wide DFlash2 batch mode; set =0 to disable. [engine/src/program/generate.cpp:17411]",
@@ -3276,7 +3276,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 18027,
+     "line": 18029,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -3315,7 +3315,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17943,
+     "line": 17944,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -3331,11 +3331,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1572"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "d9afe62258",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "program",
    "note": "DFlash2 batch windows wider than 8 rows (up to kVerifyMaxT) on wide builds: 1 on, 0 = 8 rows. Unset: off (0.1.75.1) unless, for the engine's main card, the #8211 parts are asked for (engine/include/strata/core/nv8211.hpp: STRATA_NV8211=1 on any NVIDIA card, or the card's architecture switch =1: STRATA_SM120_PERF=1 on a desktop RTX PRO 6000 / 5090 / 5080, STRATA_SM120_5070=1, STRATA_SM120_UNMEASURED=1, STRATA_SM121/89/86/70/60_PERF=1; never on HIP, Metal or SYCL). REVIEW-NV 2026-12-07.",
@@ -3350,7 +3350,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22608,
+     "line": 22622,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -3648,8 +3648,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "649431b15d",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "prefill",
    "note": "[reviewed] \"=1 / =0 turns it on / off on any 7.x card\"; on by default for 7.x. [src/prefill/gemm.cu:790]",
@@ -3711,11 +3711,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "bd4c72a9bb",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[reviewed] Blackwell sm_120 (desktop) DSM-cluster split-K (KS=4/8, 0 static BSS, deterministic reduction) for wide-64 BF16 TC GEMMs (n_tok=9..64, n_out<=512, n_in>=1024); default 8 on desktop sm_120 (sm_121 excluded), 0 disables. [engine/src/kernels/cuda/native_bf16.cu]",
@@ -3830,11 +3830,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1577"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "d706f598a5",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "9df0bd3893",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "strata-q4-lite: the NVIDIA speed path master switch (STRATA_NV_Q4 is its alias). Needs -DQ4LITE_BW_Q4=ON at build time (CMake default OFF; the CUDA 13 packages set it, the CUDA 12 ones do not); NVIDIA only. Unset / 0: the 0.1.75.1 path. --kv seal4 / seal2 need it on. REVIEW-NV 2026-12-07 M6.",
@@ -3875,14 +3875,47 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "d706f598a5",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "cb5333a2d1",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "core/bw_q4",
    "note": "Diagnostic opt-in allowing sm_120 Blackwell Q4 paths on unverified sm_120 hardware revisions outside the proven allowlist.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_BW_Q4_DF2",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/q4lite/q4_dflash2_bw.cu",
+     "line": 659,
+     "backend": "cuda-hip",
+     "fn": "env_flag_set"
+    }
+   ],
+   "parse": "string",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "first_commit": "0f4d2a0b36",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "cb5333a2d1",
+   "last_date": "2026-12-07",
+   "status": "rollback",
+   "owner": "q4lite",
+   "note": "[reviewed] Emergency off switch (STRATA_BW_Q4_DF2=0) to force Q4Dflash2::load to fall back to MTP or plain decode in strata-q4-lite.",
    "retire_after": "",
    "retired_in": ""
   },
@@ -3894,7 +3927,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_dflash2_bw.cu",
-     "line": 839,
+     "line": 1055,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -3908,11 +3941,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "0f4d2a0b36",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "0f4d2a0b36",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "[reviewed] Cumulative Block-1 selector confidence threshold to trigger chained DFlash2 Block-2 drafting in q4lite (default 0.45).",
@@ -3927,7 +3960,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_dflash2_bw.cu",
-     "line": 835,
+     "line": 1051,
      "backend": "cuda-hip",
      "fn": "env_flag_set"
     }
@@ -3941,11 +3974,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "760f8500e6",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "760f8500e6",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "[reviewed] Force exact S8_K lm_head evaluation for DFlash2 drafting in q4lite instead of fast bit-plane top-16 scan.",
@@ -3986,11 +4019,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "d706f598a5",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "cb5333a2d1",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core/bw_q4",
    "note": "Lossless bit-exact mode under STRATA_BW_Q4=1: guarantees 100% bit-identical greedy output vs off while keeping lossless Blackwell speedups active.",
@@ -4019,11 +4052,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "0f4d2a0b36",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "0f4d2a0b36",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "[reviewed] Override Ozaki/INT8-TC slice count (1..3) for q4lite verify-window GEMM (defaults to 3 in EXACT mode, 1 in FAST mode).",
@@ -4074,7 +4107,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23142,
+     "line": 23156,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -4406,13 +4439,13 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21703,
+     "line": 21717,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21838,
+     "line": 21852,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -4548,7 +4581,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 25593,
+     "line": 25631,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -5406,7 +5439,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4957,
+     "line": 4958,
      "value": "\"1\""
     }
    ],
@@ -5418,8 +5451,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "prefill",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:47=1; gfx1151 src/core/arch_defaults.cpp:73=1); opt-in elsewhere; the variable overrides it",
@@ -5786,8 +5819,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "f44ed40b8d",
-   "last_date": "2026-11-22",
+   "last_commit": "189e5109f7",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "core",
    "note": "[reviewed] Debug log switch asked of reporters to find first non-finite value. [_issues_dump/3638.md:165]",
@@ -5881,7 +5914,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23430,
+     "line": 23444,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -5993,8 +6026,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "7e1f6a04fa",
-   "last_date": "2026-11-27",
+   "last_commit": "9f3256aee3",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "core",
    "note": "[auto] not documented for users; code default not readable from the call",
@@ -6032,7 +6065,7 @@
    "launch_reads": [
     {
      "file": "terminal/setup.py",
-     "line": 9789
+     "line": 9792
     }
    ],
    "doc_mentions": [
@@ -6058,8 +6091,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "e6c2d002e2",
-   "last_date": "2026-11-23",
+   "last_commit": "b48cb37649",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core",
    "note": "[auto] described as on by default (docs/MMVQ_IL_TABLE.md:18); rollback wording at docs/release-notes-0.2.7.md:33; first named in release notes 0.2.7; name first appears in v0.2.7",
@@ -6308,11 +6341,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "68ff1d3056",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "68ff1d3056",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "Double-buffered cp.async + PDL Q8_0 INT8 Tensor Core dense decode kernel for T=1..64 on sm_80+ (default 2=PDL on desktop sm_120 excl. sm_121, 1 on other sm_80+, 0 disables for A/B).",
@@ -6341,11 +6374,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "f89e94ac2e",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "f89e94ac2e",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "Opt-in L2-cached activation dense Q8_0 INT8 TC kernel for T=33..64 on sm_80+ W64 builds: 0 off (default), auto (L2 >= 32 MiB), or 1 (force).",
@@ -6459,11 +6492,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "766c6819d9",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "kernels/cuda",
    "note": "[reviewed] Minimum output-row threshold for coalesced INT8 TC dense GEMM during prefill. [engine/src/kernels/cuda/dense_i8_tc.cu:2180]",
@@ -6525,11 +6558,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "766c6819d9",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "kernels/cuda",
    "note": "[reviewed] Minimum output-row threshold for coalesced INT8 TC wide-window dense GEMM. [engine/src/kernels/cuda/dense_i8_tc.cu:2186]",
@@ -6558,11 +6591,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "766c6819d9",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "kernels/cuda",
    "note": "[reviewed] Minimum token count threshold for coalesced INT8 TC wide-window dense GEMM. [engine/src/kernels/cuda/dense_i8_tc.cu:2174]",
@@ -6750,7 +6783,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_dflash2_bw.cu",
-     "line": 798,
+     "line": 987,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -6773,8 +6806,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "0f4d2a0b36",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "sycl/kernels",
    "note": "[auto] not documented for users; code default not readable from the call",
@@ -6836,11 +6869,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "61c21fece2",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "61c21fece2",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "engine/core",
    "note": "Selects causal or noncausal visibility within the DFlash2 draft block. The q4_lite geometry defaults to causal; other geometries default to noncausal.",
@@ -6872,8 +6905,8 @@
    "first_commit": "431a26db11",
    "first_date": "2026-11-21",
    "since": "v0.2.19",
-   "last_commit": "431a26db11",
-   "last_date": "2026-11-21",
+   "last_commit": "718e439e40",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "kernels/cuda",
    "note": "default on in engine/src/kernels/cuda/dflash2.cu:1705; =0 rolls back DFlash2 tensor-core attention to scalar path",
@@ -6902,11 +6935,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "718e439e40",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "718e439e40",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "kernels/cuda",
    "note": "default on in engine/src/kernels/cuda/dflash2.cu:1705; =0 rolls back DFlash2 tensor-core attention to scalar path",
@@ -6921,7 +6954,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 1965,
+     "line": 1993,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -6989,7 +7022,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 1979,
+     "line": 2007,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -7080,8 +7113,8 @@
    "first_commit": "a2ca43e53b",
    "first_date": "2026-11-22",
    "since": "v0.2.19",
-   "last_commit": "a2ca43e53b",
-   "last_date": "2026-11-22",
+   "last_commit": "7d447c6885",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core",
    "note": "default on in engine/src/core/dflash2.cpp:1049; =0 disables DFlash2 batched context projection",
@@ -7195,7 +7228,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 1962,
+     "line": 1990,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -7228,13 +7261,13 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 24828,
+     "line": 24866,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 24828,
+     "line": 24866,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -7284,8 +7317,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "a15edeefe9",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "core",
    "note": "[auto] not documented for users; code default not readable from the call",
@@ -7383,8 +7416,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "b48cb37649",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "DFlash2 Q8 GEMM variant selector: unset/1 = auto table by row count (sm_120 table gated on STRATA_SM120_PERF and not STRATA_DEFAULTS=026), 0 = legacy 8-rows-per-warp gemm8_kernel, 2..26 = force exact variant (engine/src/kernels/cuda/dflash2.cu:1952).",
@@ -7529,8 +7562,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "26a1ed16d3",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "core",
    "note": "[reviewed] Draft head format selector (native keeps Q6_K, 2x slower on Metal); tuning switch, not a shipped-vs-lost verdict. [phaseA-tests/notes-dflash2-ports.md:14]",
@@ -7667,7 +7700,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17947,
+     "line": 17949,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -7690,8 +7723,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "766c6819d9",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "spec",
    "note": "[auto] not documented for users; code default not readable from the call",
@@ -7706,7 +7739,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 1968,
+     "line": 1996,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -7739,7 +7772,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 1971,
+     "line": 1999,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -7840,7 +7873,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 1975,
+     "line": 2003,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -8147,11 +8180,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "26c4ac73e5",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "26c4ac73e5",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "spec",
    "note": "[reviewed] Match-length threshold (default 8, 0 off, >0 json+diff shadow source>=3, <0 json-only source==3) to defer DFlash2 draft on ShadowSam matches while preserving DFlash2 veto on raw suffix matches (last_source == 1).",
@@ -8355,7 +8388,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_dflash2_bw.cu",
-     "line": 802,
+     "line": 991,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -8369,11 +8402,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "760f8500e6",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "760f8500e6",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "q4lite",
    "note": "[reviewed] Diagnostic override selecting DFlash2 hidden-state tap extraction style in q4lite.",
@@ -8388,7 +8421,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 1963,
+     "line": 1991,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -8475,7 +8508,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 1964,
+     "line": 1992,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -8508,7 +8541,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26789,
+     "line": 26827,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -8541,7 +8574,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 1961,
+     "line": 1989,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -8690,8 +8723,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "e8d364141b",
-   "last_date": "2026-11-25",
+   "last_commit": "d5de391141",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "[reviewed] \"Keep (owner rule: bit-exact gains are kept)\"; sm_90+ only, kept off elsewhere unmeasured. [blackwell/decisions/E21.md:14]",
@@ -8730,8 +8763,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "b0a7808306",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "[reviewed] On by default on sm_120 with CUDA 13.0+ (bit-exact windowed PLE post-ops + history snapshot); set =0 to roll back. [engine/src/core/nv_defaults.cpp:166]",
@@ -9151,7 +9184,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17582,
+     "line": 17583,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -9184,13 +9217,13 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17543,
+     "line": 17544,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17543,
+     "line": 17544,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -9223,7 +9256,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17542,
+     "line": 17543,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -9336,13 +9369,13 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 24691,
+     "line": 24729,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 27095,
+     "line": 27133,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -9497,7 +9530,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23366,
+     "line": 23380,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -9691,8 +9724,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "dad6ae9ae6",
-   "last_date": "2026-11-30",
+   "last_commit": "6e5c7019b2",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "core",
    "note": "[auto] not documented for users; code default not readable from the call",
@@ -9900,8 +9933,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:54=1); opt-in elsewhere; the variable overrides it",
@@ -10504,22 +10537,22 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4960,
+     "line": 4961,
      "value": "\"1\""
     }
    ],
    "launch_reads": [],
    "doc_mentions": [
     "docs/OLDER_GPUS.md:227",
-    "docs/QWEN4_35B.md:407",
+    "docs/QWEN4_35B.md:426",
     "docs/RADEON_780M.md:87",
     "docs/STRIX_HALO.md:116"
    ],
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 src/core/arch_defaults.cpp:82=1); opt-in elsewhere; the variable overrides it",
@@ -10567,8 +10600,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "4c547d3fb2",
+   "last_date": "2026-12-05",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "[reviewed] Documented opt-in for UD-Q4_K_XL decode, bitwise, 8-31% faster layer experts. [phaseA-tests/AURORA-ROADMAP.md:175]",
@@ -10654,16 +10687,16 @@
     "docs/AMD_HIP.md:697",
     "docs/OLDER_GPUS.md:228",
     "docs/OLDER_GPUS.md:252",
-    "docs/QWEN4_35B.md:404",
-    "docs/QWEN4_35B.md:406",
+    "docs/QWEN4_35B.md:423",
+    "docs/QWEN4_35B.md:425",
     "docs/bench-results/2026-10-07-v100-decode-kernels/README.md:9",
     "docs/bench-results/2026-10-07-v100-decode-kernels/README.md:95"
    ],
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "9e3ad2778f",
-   "last_date": "2026-11-22",
+   "last_commit": "632426f71b",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/native_grouped_parity.cpp",
    "note": "[reviewed] Users run STRATA_EXP_MODE=8 on sm_75; mode 4 measured slower; documented tuning mode. [_issues_dump/2197.md:564]",
@@ -11066,7 +11099,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23339,
+     "line": 23353,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -11107,7 +11140,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23365,
+     "line": 23379,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -11141,7 +11174,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23354,
+     "line": 23368,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -11452,7 +11485,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22679,
+     "line": 22693,
      "backend": "cuda-hip",
      "fn": "env_on"
     }
@@ -11677,8 +11710,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "0f1738e611",
-   "last_date": "2026-11-22",
+   "last_commit": "61aa7b809e",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "core",
    "note": "[auto] off unless set, not documented for users",
@@ -11719,8 +11752,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "core",
    "note": "[auto] not documented for users; code default not readable from the call",
@@ -11782,8 +11815,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (sm_60 src/core/nv_defaults.cpp:48=2); opt-in elsewhere; the variable overrides it",
@@ -11812,11 +11845,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "9107b35d64",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "9107b35d64",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "On sm_120 desktop (W64): 1-warp BV=8 (512-CTA, 0-barrier, PDL) GDN verify recurrence for T >= value (default 2; 0 disables).",
@@ -11955,8 +11988,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "076db091d7",
-   "last_date": "2026-12-04",
+   "last_commit": "7928ec5d87",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "the engine's own default on Linux when every visible card is gfx12 (arch_defaults.cpp gdn_chunked_default_env, applied in generate.cpp; owner yes 2026-11-07; R9700 +3.5% at 4K, KL mean 0.0025): =1 takes every chunk from 64 tokens; STRATA_GDN_CHUNKED=0 turns it off",
@@ -12131,7 +12164,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4956,
+     "line": 4957,
      "value": "\"1\""
     }
    ],
@@ -12144,8 +12177,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4de1074d80",
-   "last_date": "2026-11-22",
+   "last_commit": "189e5109f7",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "prefill",
    "note": "the engine's own default on Linux CUDA (arch_defaults.cpp gdn_default_env_cuda, applied in generate.cpp; owner yes 2026-11-07; QUAL-GDN KL mean 0.0019): TC=1, CONVL2=2; the engine still gates the scan at run time; NAME=0 turns it off; a value you set is kept",
@@ -12216,11 +12249,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "e50464b783",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "e50464b783",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core",
    "note": "Opt-in deferred GDN state write-back (R=8 FP32 rank-1 updates) for batch self-commit slots; default off.",
@@ -12310,7 +12343,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4956,
+     "line": 4957,
      "value": "\"1\""
     }
    ],
@@ -12322,8 +12355,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "prefill",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:43=1; gfx1151 src/core/arch_defaults.cpp:69=1); opt-in elsewhere; the variable overrides it",
@@ -12394,11 +12427,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "448007c992",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "448007c992",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "prefill",
    "note": "1-warp-per-row GDN output norm kernel (gdn_out_norm_warp4_kernel: 4 heads/block, zero __syncthreads(), zero SMEM, 4x ILP, bitwise identical to gdn_out_norm_kernel). Default on for desktop sm_120 (cc == 120, excluding sm_121 Spark), opt-in elsewhere; STRATA_GDN_NORM_WARP=0 keeps gdn_out_norm_kernel.",
@@ -12449,7 +12482,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4956,
+     "line": 4957,
      "value": "\"1\""
     }
    ],
@@ -12461,8 +12494,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "prefill",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:46=1; gfx1151 src/core/arch_defaults.cpp:72=1); opt-in elsewhere; the variable overrides it",
@@ -12588,7 +12621,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4956,
+     "line": 4957,
      "value": "\"2\""
     }
    ],
@@ -12600,8 +12633,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "prefill",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:44=2; gfx1151 src/core/arch_defaults.cpp:70=2); opt-in elsewhere; the variable overrides it",
@@ -12787,7 +12820,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4960,
+     "line": 4961,
      "value": "\"1\""
     }
    ],
@@ -12802,8 +12835,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "d3bcc55677",
-   "last_date": "2026-12-04",
+   "last_commit": "7631faa79d",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[reviewed] On by default for gfx1151, gfx12 (=1), and sm_120 wide builds (kVerifyMaxT >= 16, split_min_t = 16 in verify_kernels.cu); opt-in elsewhere; env var overrides.",
@@ -12990,8 +13023,8 @@
    "first_commit": "cc169b5ea6",
    "first_date": "2026-12-04",
    "since": "v0.2.28",
-   "last_commit": "cc169b5ea6",
-   "last_date": "2026-12-04",
+   "last_commit": "448007c992",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "Automatic 4-tile split tensor-core GDN scan (gdn_tc_scan_8c_kernel<4>: 4 x HV blocks of 4 warps = 128 threads, 8 columns/warp, 512 active TC pipes vs 256) when sms >= 4 * HV (128 blocks for q4_lite 32 heads on 170-SM RTX 5090). Default on for desktop sm_120 (cc == 120, excluding sm_121 Spark), opt-in elsewhere; STRATA_GDN_TC_TILES4=0 keeps two tiles. Same bits as two-tile scan via warp-pair max parity.",
@@ -13094,11 +13127,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1570"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "788911681c",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "788911681c",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "Pipelined W64 GDN step for windows of 16+ rows (1 / 2 / 4 / 8 warp layouts, 0 off). Unset: off unless a sm_120 card takes the #8211 parts (engine/include/strata/core/nv8211.hpp; then 1). REVIEW-NV 2026-12-07.",
@@ -13304,8 +13337,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "910de18068",
-   "last_date": "2026-12-04",
+   "last_commit": "b1e4fe1db0",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core",
    "note": "[auto] on unless set to 0 (src/core/arch_defaults.cpp:64); rollback wording at code; name first appears in v0.1.40.1",
@@ -13635,8 +13668,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "bbb22af24a",
-   "last_date": "2026-11-21",
+   "last_commit": "b1e4fe1db0",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core",
    "note": "[reviewed] Turns off the gfx1200/1201 default switch set (0 restores previous behaviour). [phaseA-tests/notes-142-amd.md:15]",
@@ -13703,8 +13736,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "7928ec5d87",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "prefill",
    "note": "[auto] documented for users (docs/DETAILS.md:1056)",
@@ -13921,8 +13954,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "b0a7808306",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "[reviewed] Documented in the DETAILS settings table as =1 graph node priority. [docs/DETAILS.md:1622]",
@@ -14386,8 +14419,8 @@
    "first_commit": "d31256b79d",
    "first_date": "2026-11-21",
    "since": "v0.2.19",
-   "last_commit": "d6e238978f",
-   "last_date": "2026-11-23",
+   "last_commit": "9ca63e5d69",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "default off in engine/src/kernels/cuda/rdna_gr.cu:514,575; opt-in fused RDNA gated-recurrent kernel",
@@ -14590,8 +14623,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:59=2); opt-in elsewhere; the variable overrides it",
@@ -14719,8 +14752,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "431a26db11",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:60=1; gfx1151 (Windows) src/core/arch_defaults.cpp:103=1); opt-in elsewhere; the variable overrides it",
@@ -14879,8 +14912,8 @@
    "first_commit": "d31256b79d",
    "first_date": "2026-11-21",
    "since": "v0.2.19",
-   "last_commit": "da92a291ef",
-   "last_date": "2026-12-04",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "RDNA gated-recurrent kernel override in engine/src/kernels/cuda/rdna_gr.cu:550",
@@ -15015,8 +15048,8 @@
     "docs/DETAILS.md:1524",
     "docs/DGX_SPARK_LINUX.md:124",
     "docs/OLDER_GPUS.md:151",
-    "docs/QWEN4_35B.md:407",
-    "docs/QWEN4_35B.md:408"
+    "docs/QWEN4_35B.md:426",
+    "docs/QWEN4_35B.md:427"
    ],
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
@@ -15375,8 +15408,8 @@
    "first_commit": "c0120dde42",
    "first_date": "2026-12-04",
    "since": "v0.2.28",
-   "last_commit": "c0120dde42",
-   "last_date": "2026-12-04",
+   "last_commit": "dfbd9d9950",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "q4ud",
    "note": "The decode expert kernels of the native GGUF path (native_gu_fused_kernel for gate/up, native_down_lds_kernel for down) run 512 threads (16 warps) a block instead of 256 for Q4_K / Q5_K / Q6_K / Q8_0 experts of an n_embd 2048 model (Qwen4-35B-A3B's Unsloth GGUFs): the same rows over more warps, the same per-row arithmetic, bit-identical logits. On by default on compute capability 12.0 and 8.9 (decode, RTX 5090 UD-Q4_K_XL +4.6 %, UD-Q6_K_XL +8.4 %; RTX 4090 +1.9 % / +6.1 %), off elsewhere (RTX 3090 not faster); 1 turns it on for any card, 0 off. Models with another n_embd and the IQ formats never take it.",
@@ -15421,8 +15454,8 @@
     "docs/DETAILS.md:1521",
     "docs/DETAILS.md:1524",
     "docs/DGX_SPARK_LINUX.md:124",
-    "docs/QWEN4_35B.md:407",
-    "docs/QWEN4_35B.md:408"
+    "docs/QWEN4_35B.md:426",
+    "docs/QWEN4_35B.md:427"
    ],
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
@@ -15476,15 +15509,15 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [
-    "docs/QWEN4_35B.md:425",
-    "docs/QWEN4_35B.md:429",
-    "docs/QWEN4_35B.md:431"
+    "docs/QWEN4_35B.md:444",
+    "docs/QWEN4_35B.md:448",
+    "docs/QWEN4_35B.md:450"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "dd24f2987c",
+   "first_date": "2026-12-05",
+   "since": "v0.2.29",
+   "last_commit": "5c13473291",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Opt-in (any value but 0/false/off/no) for the Strix Halo (Radeon 8060S, gfx1151, 40 CUs / 20 WGPs, integrated) Qwen4 speed paths of strata-q4-lite and strata (HIP only). Off by default; refused with one stderr line on every other card (a 32-CU 8050S included) and on any machine where another GPU is visible to strata. Fast form (without STRATA_HALO_Q4_EXACT): faster prompt and decode with lossy int8 / Q8_1 parts; see docs/STRIX_HALO.md for the golden numbers per build. The Control sets it (with STRATA_HALO_Q4_EXACT=1) in the engine environment of a .strata build (Compact / Balanced / Ultra) on a matched Strix Halo, engine 0.1.76 or newer; STRATA_HALO_Q4=0 in the run config env or the environment turns that off (docs/QWEN4_35B.md section 15).",
@@ -15499,7 +15532,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 550,
+     "line": 559,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     },
@@ -15519,11 +15552,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "e3759b005a",
+   "first_date": "2026-12-05",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: Q8_1 (v_dot4) activations for the routed experts, N = 1..16. Default on; 0 keeps the f32 activations.",
@@ -15552,11 +15585,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "7e8d2d2c81",
+   "first_date": "2026-12-05",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): queries per attention batch (default 256, the stock engine uses 32). Lower it to save about 100 to 170 MB of scratch.",
@@ -15571,7 +15604,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1969,
+     "line": 1979,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     }
@@ -15585,11 +15618,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "e3759b005a",
+   "first_date": "2026-12-05",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): capture the attention batch in the decode hipGraph. Default on; 0 runs it eagerly.",
@@ -15618,11 +15651,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): batched GDN and attention mixers for --parallel slots (bit-exact). Default on; 0 keeps the per-slot mixers.",
@@ -15663,11 +15696,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: the bucketed hybrid MoE (experts with fewer than 8 tokens on v_dot4, the rest on int8 WMMA). Default on; 0 keeps one kernel for all experts.",
@@ -15682,7 +15715,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 435,
+     "line": 436,
      "backend": "hip",
      "fn": "halo_q4_env_sub"
     }
@@ -15696,11 +15729,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: a 4096-token prefill chunk when --chunk is not given. Default on; costs about 3 GiB of scratch beyond the 1024-token plan (the start plan counts it). 0 keeps the stock chunk.",
@@ -15715,7 +15748,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 556,
+     "line": 565,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     }
@@ -15729,11 +15762,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: Q8_1 activations for the S8_K dense projections (decode and verify). Default on; 0 keeps the f32 activations.",
@@ -15768,11 +15801,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): the register-direct wave32 int8 expert kernel (k_i8_dirx_halo). Default on; 0 keeps the stock kernel.",
@@ -15801,11 +15834,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): the halo wire-code path of the register-direct int8 kernel. Default on; 0 keeps the stock wire code.",
@@ -15865,14 +15898,14 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [
-    "docs/QWEN4_35B.md:425",
-    "docs/QWEN4_35B.md:429"
+    "docs/QWEN4_35B.md:444",
+    "docs/QWEN4_35B.md:448"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "dd24f2987c",
+   "first_date": "2026-12-05",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "With STRATA_HALO_Q4=1: the lossless parts only. Same greedy answers as the switch off (checked: golden KL 0.000000 over 36 probes per build, identical greedy ids for short, 8K, 32K and 64K prompts, plain and MTP); NOT shown bitwise on the logits. Parts that are on in this form and swap a kernel for one with the same sums: file-form S8 GEMV / HC read in place of the packed S8 copies, grouped MoE for verify windows of 4+ rows (STRATA_HALO_Q4_WIN_GRP), the register-direct int8 expert kernel (DIRX, DIR_WIRE), dense_gemm_reuse for N >= 16, batched GDN / QSA mixers, 1-graph verify and MTP rounds, the MTP drafter at 8 / 4 bits (drafts only; the target verifies), unlocked PLE mmap on small-RAM Windows, zero-copy GTT experts. Bisect with STRATA_HALO_Q4_<SUB>=0. --spec 4 to 8 exists only with the Strix Halo switch (the stock engine caps K at 3): there MTP output is not guaranteed token-identical to plain decode (Ultra at --spec 4: first difference at token 364, with or without STRATA_HALO_Q4_WIN_GRP=0), as the verify batch takes other kernels than single-token decode; EXACT is checked against the switch off at the same arguments (--spec 2). Set by the Control together with STRATA_HALO_Q4=1 for a .strata build on a matched Strix Halo (a value of your own for either name keeps the pair out).",
@@ -15901,11 +15934,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: BF16 recurrent GDN state when 2 or more --parallel slots run. Default on; 0 keeps the f32 state.",
@@ -15934,11 +15967,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: FP16 chunked WMMA GDN prefill recurrence. Default on; 0 keeps the f32 scan.",
@@ -15954,19 +15987,19 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 518,
+     "line": 527,
      "backend": "hip",
      "fn": "halo_q4_env_sub"
     },
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1227,
+     "line": 1237,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 381,
+     "line": 382,
      "backend": "hip",
      "fn": "halo_q4_env_sub"
     }
@@ -15980,11 +16013,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "e3759b005a",
+   "first_date": "2026-12-05",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): every decode step on hipGraphs on one stream (sets STRATA_Q4_GRAPH and STRATA_Q4_ONE_STREAM when they are unset). Default on; 0 leaves both alone.",
@@ -15999,7 +16032,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1040,
+     "line": 1050,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     }
@@ -16013,11 +16046,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: the 4-pass int8 WMMA hyper-connection read for prefill (N >= 128). Default on; 0 keeps the stock read.",
@@ -16032,7 +16065,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1041,
+     "line": 1051,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     }
@@ -16046,11 +16079,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: Q8_1 down / inject in the fused hyper-connection read. Default on; 0 keeps the f32 read.",
@@ -16079,11 +16112,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form, 2 or more slots: pick a smaller KV format when slots x context would not fit the unified memory (exact form and the switch off never change it). Default on.",
@@ -16112,11 +16145,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): bits of the MTP drafter's trunk matrices (32, 8 or 4; default 8). The drafter only proposes tokens: the target verifies every one.",
@@ -16145,11 +16178,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): the MTP draft head as a Q4_G64 matrix in the 32 MB MALL. Default on; 0 keeps the S8_K head.",
@@ -16178,11 +16211,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: Q8_1 activations for the drafter's GEMVs. Default on; 0 keeps the f32 activations.",
@@ -16197,7 +16230,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 759,
+     "line": 801,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     }
@@ -16211,11 +16244,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): a 4-position tail of the MTP drafter when --mtp-tail is not given. Default on.",
@@ -16244,11 +16277,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): shortlist the draft head to this many vocabulary rows (0 = all, default).",
@@ -16263,7 +16296,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 377,
+     "line": 378,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     }
@@ -16277,11 +16310,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "dd24f2987c",
+   "first_date": "2026-12-05",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): keep the packed S8_K copies (+1.88 GiB) that the switch drops by default. For A/B runs.",
@@ -16310,11 +16343,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): the paged-KV radix arena for 2 or more --parallel slots. Default on; 0 keeps the contiguous KV.",
@@ -16349,11 +16382,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "69bfba3361",
+   "first_date": "2026-12-05",
+   "since": "v0.2.29",
+   "last_commit": "69bfba3361",
+   "last_date": "2026-12-05",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (fast form): set to 0 to keep hi+lo split WMMA prompt attention on Strix Halo.",
@@ -16388,11 +16421,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: slices of the register-direct int8 WMMA prefill GEMM (1 or 2; default 1). 2 lowers the golden KL on the Ultra build.",
@@ -16407,7 +16440,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 1650,
+     "line": 1678,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     }
@@ -16421,11 +16454,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): the prompt-lookup suffix drafter next to the MTP drafter. Default off.",
@@ -16440,7 +16473,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 549,
+     "line": 590,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     }
@@ -16454,11 +16487,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: seed the PLE hot rows from the model file. Default off.",
@@ -16487,11 +16520,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): cap on the physical pages of the radix arena (2 or more slots; 0 = no cap, the default).",
@@ -16506,7 +16539,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 557,
+     "line": 566,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     }
@@ -16520,11 +16553,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: Q8_1 activations for the S6_K dense projections. Default on; 0 keeps the f32 activations.",
@@ -16553,11 +16586,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: gdn.qkv and gdn.z through the file-form S8F decode GEMV. Default on; 0 keeps the packed path.",
@@ -16586,11 +16619,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "69bfba3361",
+   "first_date": "2026-12-05",
+   "since": "v0.2.29",
+   "last_commit": "69bfba3361",
+   "last_date": "2026-12-05",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1: minimum active QSA block count for the exact 4-lanes/query scorer on Strix Halo (default 1024).",
@@ -16605,7 +16638,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 762,
+     "line": 804,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub"
     }
@@ -16619,11 +16652,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: load the MTP vocabulary screen from the model file when --mtp-screen is not given. Default off.",
@@ -16652,11 +16685,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): rows of the MTP vocabulary screen (default 16384; only with STRATA_HALO_Q4_SCREEN=1).",
@@ -16685,11 +16718,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "69bfba3361",
+   "first_date": "2026-12-05",
+   "since": "v0.2.29",
+   "last_commit": "69bfba3361",
+   "last_date": "2026-12-05",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (fast form): opt-in (=1) to use the WMMA QSA block scorer on Strix Halo.",
@@ -16718,11 +16751,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: the two-pass int8 QSA block scorer. Default on; 0 keeps the exact scorer.",
@@ -16751,11 +16784,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite), fast form: candidate super-block size of the two-pass scorer (tuning).",
@@ -16770,7 +16803,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1497,
+     "line": 1507,
      "backend": "cuda-hip",
      "fn": "halo_q4_env_sub_int"
     }
@@ -16784,11 +16817,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "44cede1e56",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "gpu-strixhalo-q4",
    "note": "Sub-switch of STRATA_HALO_Q4=1 (only read on a Strix Halo with the master switch on; strata-q4-lite): verify windows of this many rows or more use the grouped MoE kernel (default 4). 0 keeps the stock threshold.",
@@ -17003,8 +17036,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "9f7f0a994a",
-   "last_date": "2026-12-04",
+   "last_commit": "0854b4889c",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "Opt-in for measurement on gfx103x (HIP only); refused on gfx11/12. On CUDA it is a no-op that logs 'off here: the persistent read is HIP-only': its self-check failed on an RTX 5090 and the failed launch left the context so that the server could not start (pinned-memory-exhausted), so the CUDA path is now skipped before any allocation. [docs/AMD_HIP.md:519]",
@@ -17096,8 +17129,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "a727ce5d1b",
-   "last_date": "2026-11-22",
+   "last_commit": "27c4aa3a2a",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "on by default on CUDA when the GGUF carries the hyper-connection projections as Q8_0 (an Unsloth UD-* file; generate.cpp via NativeDense::gguf_carries_q8_hc; owner yes 2026-11-07); gfx12 and gfx1151 HIP keep their own rule; STRATA_HC_Q8=0 turns it off; the GSQ-RCO packs (BF16 projections) are unchanged",
@@ -17213,11 +17246,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1575"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "1c558e76b3",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "0f83f4f5b9",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "The q4_lite sm_120 HC-Q8 fast mid/up path: 1 = PDL gr_mid + DSM cluster gr_up, 2 = the non-cluster fast path, 0 = off. Unset: follows STRATA_HC_Q8_Q4 (off unless that is 1). REVIEW-NV 2026-12-07 B2.",
@@ -17288,11 +17321,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1574"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "20b2167933",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "1 = the q4 HC-Q8 down kernel (gr_down_q8_q4) and its 4-CTA cluster up read in a q4_lite CUDA build on sm_120 (STRATA_Q4_OPT on); unset / 0 = the released gr_down_q8_fast + gr_up_q8_tc. They round differently from the released path, so opt-in on every card (they defaulted on sm_120). REVIEW-NV 2026-12-07 B2.",
@@ -17372,8 +17405,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "53f59c0640",
-   "last_date": "2026-11-22",
+   "last_commit": "4d8da87dc4",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "program",
    "note": "[auto] documented for users (docs/DETAILS.md:1118), 1 more",
@@ -17424,8 +17457,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "7928ec5d87",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "kernels/cuda",
    "note": "[auto] not documented for users; code default not readable from the call",
@@ -17539,7 +17572,7 @@
     "docs/DETAILS.md:1772",
     "docs/DGX_SPARK_LINUX.md:115",
     "docs/DGX_SPARK_LINUX.md:141",
-    "docs/QWEN4_35B.md:407",
+    "docs/QWEN4_35B.md:426",
     "docs/RADEON_780M.md:92",
     "docs/RADEON_780M.md:113",
     "docs/STRIX_HALO.md:134",
@@ -17554,8 +17587,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "53f59c0640",
-   "last_date": "2026-11-22",
+   "last_commit": "27c4aa3a2a",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (? src/core/arch_defaults.cpp:167=1; gfx1151 (Windows) src/core/arch_defaults.cpp:177=1; sm_121 src/core/nv_defaults.cpp:72=1); opt-in elsewhere; the variable overrides it",
@@ -17630,11 +17663,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "2fc7b7f810",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[reviewed] Single-pass wide Q8 hyper-connection path for T=9..64 verify windows; set =0 to fall back to 8-row slices. [engine/src/kernels/cuda/fused_gr.cu:5285]",
@@ -17663,11 +17696,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "766c6819d9",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[reviewed] K-split Q8 down projection inside wide hyper-connection path on sm_80+; set =0 to use dense_i8_tc_mmvq. [engine/src/kernels/cuda/fused_gr.cu:5324]",
@@ -17715,11 +17748,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "2fc7b7f810",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "2fc7b7f810",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[reviewed] Fused PDL wide-64 Q8 hyper-connection pipeline (SMEM norm, folded BF16/Q8 inject, fused Q8_0 up+mix+Q8_1) default 1 on desktop sm_120 (0 off, 2 forces double-buffered BN_T=32).",
@@ -17734,7 +17767,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 20698,
+     "line": 20712,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -17936,8 +17969,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "7928ec5d87",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "core",
    "note": "[reviewed] Part of PR off-switch set measured on AMD; no explicit verdict for this switch. [phaseA-tests/pr-priorities/RESULTS-AMD.md:57]",
@@ -17966,11 +17999,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "766c6819d9",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "[reviewed] Opt-in wide-window LM head GEMM dispatch path on sm_80+; set =1 to enable. [engine/src/kernels/cuda/dense_i8_tc.cu:2191]",
@@ -18454,8 +18487,8 @@
    "first_commit": "34b82b5409",
    "first_date": "2026-11-21",
    "since": "v0.2.19",
-   "last_commit": "da92a291ef",
-   "last_date": "2026-12-04",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "enabled by default on gfx1151 Windows via engine/src/core/arch_defaults.cpp:212 (read in rdna_gr.cu:551, rdna_mmvq.cu:375)",
@@ -18989,8 +19022,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "69bfba3361",
+   "last_date": "2026-12-05",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[auto] on by default for some GPU architectures only (? src/core/arch_defaults.cpp:163=1; gfx1151 (Windows) src/core/arch_defaults.cpp:174=1); opt-in elsewhere; the variable overrides it",
@@ -19073,7 +19106,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 612,
+     "line": 654,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -19090,12 +19123,12 @@
    "launch_sets": [
     {
      "file": "app/host/server/sandbox-layout.mjs",
-     "line": 70,
+     "line": 83,
      "value": "p.join(base, 'host'"
     },
     {
      "file": "app/host/server/sandbox-layout.mjs",
-     "line": 81,
+     "line": 94,
      "value": "p.join(userHome, '.strata')"
     }
    ],
@@ -23555,8 +23588,8 @@
    "first_commit": "ad4c565e86",
    "first_date": "2026-11-22",
    "since": "v0.2.20",
-   "last_commit": "ad4c565e86",
-   "last_date": "2026-11-22",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "prefill",
    "note": "[reviewed] =1: a streamed prompt entry no token routes to no longer launches the open int8 expert group early (groups were cut into fragments of one or a few experts); the hand-back to the stager waits for the group's launch. Bit-identical output.",
@@ -25140,7 +25173,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 25593,
+     "line": 25631,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -26065,8 +26098,8 @@
    "first_commit": "461b94b43a",
    "first_date": "2026-11-19",
    "since": "v0.2.17",
-   "last_commit": "16c3fa0cd1",
-   "last_date": "2026-11-19",
+   "last_commit": "a1bfbc0b1f",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "core",
    "note": "token floor of the AVX-512 rows (default 8; 1 under STRATA_RDNA23=1 on an AVX-512 host); floors 3 and 4 measured 1-6% slower decode on a Xeon 8352V (RESULTS-BW-E.md)",
@@ -26146,8 +26179,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "b4bc5f6f6a",
-   "last_date": "2026-11-19",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "kernels/cuda",
    "note": "[reviewed] Measured as KqSplit 0 vs 1 for a no-regression check; no verdict. [notes-intel-quants.md:131]",
@@ -26863,7 +26896,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21677,
+     "line": 21691,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -30555,8 +30588,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "core",
    "note": "[auto] diagnostic / trace / measurement switch by name or by code, not documented for users",
@@ -30768,7 +30801,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4960,
+     "line": 4961,
      "value": "\"1\""
     }
    ],
@@ -30776,15 +30809,15 @@
    "doc_mentions": [
     "docs/DETAILS.md:1522",
     "docs/NVIDIA_V100.md:57",
-    "docs/QWEN4_35B.md:408",
+    "docs/QWEN4_35B.md:427",
     "docs/RADEON_780M.md:87",
     "docs/STRIX_HALO.md:116"
    ],
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "a389331b93",
-   "last_date": "2026-12-04",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 src/core/arch_defaults.cpp:84=1); opt-in elsewhere; the variable overrides it",
@@ -30870,8 +30903,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "b0a7808306",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "[auto] on unless set to 0 (src/core/verify.cpp:179)",
@@ -31004,19 +31037,19 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22034,
+     "line": 22048,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22079,
+     "line": 22093,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23189,
+     "line": 23203,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -31077,7 +31110,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22083,
+     "line": 22097,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -31289,13 +31322,13 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23402,
+     "line": 23416,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26933,
+     "line": 26971,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -34171,7 +34204,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 14299,
+     "line": 14566,
      "value": "\"1\" if stream else \"0\""
     }
    ],
@@ -34811,7 +34844,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 5239,
+     "line": 5240,
      "value": "\"1\""
     }
    ],
@@ -34836,8 +34869,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "644d3ee1a0",
-   "last_date": "2026-11-30",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (NVIDIA cc>=8 src/core/nv_defaults.cpp:124=1); opt-in elsewhere; the variable overrides it",
@@ -34908,8 +34941,8 @@
    "first_commit": "240aeb9858",
    "first_date": "2026-11-19",
    "since": "v0.2.17",
-   "last_commit": "240aeb9858",
-   "last_date": "2026-11-19",
+   "last_commit": "80a4f9b389",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "prefill",
    "note": "[reviewed] #6023, opt-in (off by default): the experts of a prompt chunk in readiness-tier and row-count order, and an async P2P copy of a chunk's hidden state between layer-split stages. On an MMQ-free build, 2x Tesla V100-SXM2 NVLink, IQ3_XXS, 5 pairs: layer split about half resident +1.2% at 64K and +1.1% at 8K, tokens identical; --peer-device 0%. With STRATA_PF_WMMA=1 the tokens of 4 of 9 BASE-05 prompts differ (the FP16 tiles), +11.4% / +5.2% (layer split, about half resident) and +27.6% / +24.0% (--peer-device, about half).",
@@ -34977,8 +35010,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "5db791a263",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "kernels/cuda",
    "note": "[reviewed] Listed among off-unless-set switches; a check/diagnostic. [gh-sweep-1031/INT-TRIAL2.md:95]",
@@ -35053,7 +35086,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4959,
+     "line": 4960,
      "value": "\"1\""
     }
    ],
@@ -35069,8 +35102,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "a389331b93",
-   "last_date": "2026-12-04",
+   "last_commit": "27c4aa3a2a",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/mmvf_rows_parity.cpp",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 src/core/arch_defaults.cpp:80=1); opt-in elsewhere; the variable overrides it",
@@ -35195,8 +35228,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "7a7c8e0eb9",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[auto] on unless set to 0 (src/kernels/cuda/native_mmvq.cu:3881)",
@@ -35275,8 +35308,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "534802c8dc",
-   "last_date": "2026-11-22",
+   "last_commit": "7a7c8e0eb9",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "[reviewed] Documented opt-in =1 kernel, Q6_K only. [docs/DETAILS.md:1623]",
@@ -36039,11 +36072,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1570"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "ddfe4d3414",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "ddfe4d3414",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "9th-route Q8_0 shared expert folded into the q4_lite MoE fused gate/up and down PDL launches (0-ULP to shared_expert_multi; only for a 2048 -> 512 shared expert). =1 forces, =0 off. Unset: off unless a desktop sm_120 card takes the #8211 parts (engine/include/strata/core/nv8211.hpp). REVIEW-NV 2026-12-07.",
@@ -36072,11 +36105,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "632426f71b",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "632426f71b",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core",
    "note": "On desktop sm_120 (W64): Hot/Cold cnt>8 disjoint split + O(1) tile-split Swap-AB INT8 TC grouped MoE for K-quants (Q4_K/Q5_K/Q6_K) at wide verify windows. Default 5 (T>=32 hot cnt>8 in TC, cold<=8 in mode-8, 8x smaller grid), 6 (T>=48 hot/cold), 7 (T>=32 hot/cold hybQ6), 1..4 (all-TC), 0 disables; opt-in on other sm_80+/sm_121 GPUs.",
@@ -36317,11 +36350,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "61aa7b809e",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "61aa7b809e",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "engine",
    "note": "MTP-only override for STRATA_FUSE_HEAD_GR; on by default under STRATA_Q4_OPT (0 disables without touching main Verifier)",
@@ -36350,11 +36383,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "61aa7b809e",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "61aa7b809e",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "engine",
    "note": "on by default under STRATA_Q4_OPT on CUDA: fuses MTP argmax, top-1 prob, optional dvocab mapping, and R row select; =0 falls back to separate kernels",
@@ -36392,8 +36425,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "8d92f0a388",
-   "last_date": "2026-11-19",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "[auto] described as on by default (release-v0.1.44.md:19)",
@@ -37074,8 +37107,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "a1bfbc0b1f",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "core",
    "note": "turns off the file-cache give-back during and after the expert load on an integrated gfx11 GPU under Linux (posix_fadvise DONTNEED behind the arena read and once per model file; automatic on that class, nothing on other devices); for A/B runs only, not for users",
@@ -37567,8 +37600,8 @@
    "first_commit": "461b94b43a",
    "first_date": "2026-11-19",
    "since": "v0.2.17",
-   "last_commit": "16c3fa0cd1",
-   "last_date": "2026-11-19",
+   "last_commit": "a1bfbc0b1f",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core",
    "note": "=1 never takes the AVX-512 VNNI rows of UD-Q4_K_XL's Q4_K gate/up and Q5_1 / Q8_0 down experts (kq_avx512.cpp, bit-exact against the one-token dot, groups of 8 tokens and more); BW-4 f-bw-e",
@@ -38028,8 +38061,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "30f5457cc7",
-   "last_date": "2026-11-30",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "kernels/cpu",
    "note": "[auto] on unless set to 0 (src/kernels/cpu/native_expert.cpp:316)",
@@ -38514,11 +38547,11 @@
     "docs/DETAILS.md:1566",
     "docs/DETAILS.md:1568"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "0f83f4f5b9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core/nv8211",
    "note": "1 = every NVIDIA card takes the speed parts of the community NVIDIA work (PR #8211, 0.1.76): the kernel and drafting / batching parts behind engine/include/strata/core/nv8211.hpp (QSA scorer TC_V2, prompt top-k, router PDL, sm_120 tiles, SH9, W64 pipe, PF_HC_REGION, suffix index v2 and shadow, wide DF2 batch, async commit, solo DF2 defer, per-layer cache slots). 0 = none, whatever else is set. Unset: none (0.1.75.1), unless an architecture switch asks (see STRATA_SM120_PERF). Opt-in since the RTX PRO 6000 gate: +13 % decode, greedy ids not yet shown identical to 0.1.75.1. REVIEW-NV 2026-12-07.",
@@ -38580,11 +38613,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "dfbd9d9950",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "dfbd9d9950",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "kernels/cuda",
    "note": "Set to 0 to disable 8-lane mode-8 NVFP4 down rows with n_ff=512 in engine/src/kernels/cuda/iq_kernels.cu.",
@@ -38613,11 +38646,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "dfbd9d9950",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "dfbd9d9950",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "kernels/cuda",
    "note": "Set to 0 to disable 16-lane mode-8 NVFP4 gate/up rows at 2048/512 in engine/src/kernels/cuda/iq_kernels.cu.",
@@ -38694,7 +38727,7 @@
    "launch_reads": [
     {
      "file": "terminal/setup.py",
-     "line": 9788
+     "line": 9791
     }
    ],
    "doc_mentions": [
@@ -38773,13 +38806,14 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [
-    "docs/DETAILS.md:1577"
+    "docs/DETAILS.md:1577",
+    "docs/QWEN4_35B.md:316"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "cb5333a2d1",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "d9afe62258",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "strata-q4-lite: the NVIDIA speed path (alias of STRATA_BW_Q4=1). Needs a build with -DQ4LITE_BW_Q4=ON (CMake default OFF; the CUDA 13 packages are built with it, the CUDA 12 ones without, where it is ignored with one line); NVIDIA only (ignored on HIP / SYCL). Unset / 0: the 0.1.75.1 path. REVIEW-NV 2026-12-07 M6.",
@@ -38808,11 +38842,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "cb5333a2d1",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "cb5333a2d1",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "Lossless/bit-exact greedy mode for strata-q4-lite when STRATA_NV_Q4=1 or STRATA_BW_Q4=1 is active (alias of STRATA_BW_Q4_EXACT=1; default 0).",
@@ -38973,8 +39007,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "b47c2377cf",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "kernels/cuda",
    "note": "[auto] off unless set, not documented for users",
@@ -39028,8 +39062,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "core",
    "note": "[auto] not documented for users; code default not readable from the call",
@@ -39752,8 +39786,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "69bfba3361",
+   "last_date": "2026-12-05",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[auto] on by default for some GPU architectures only (? src/core/arch_defaults.cpp:165=1; gfx1151 (Windows) src/core/arch_defaults.cpp:176=1); opt-in elsewhere; the variable overrides it",
@@ -40235,7 +40269,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 2383,
+     "line": 2384,
      "value": "\"1\""
     }
    ],
@@ -40389,7 +40423,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 2382,
+     "line": 2383,
      "value": "\"1\""
     }
    ],
@@ -40475,7 +40509,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 2384,
+     "line": 2385,
      "value": "\"0.0\""
     }
    ],
@@ -40595,13 +40629,13 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21002,
+     "line": 21016,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23105,
+     "line": 23119,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -40701,8 +40735,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "80a4f9b389",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "prefill",
    "note": "[auto] documented for users (docs/DETAILS.md:1629), 1 more",
@@ -40938,8 +40972,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "7c3f971e11",
-   "last_date": "2026-11-22",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "prefill",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 (Windows) src/core/arch_defaults.cpp:185=1); opt-in elsewhere; the variable overrides it",
@@ -41204,8 +41238,8 @@
     "docs/DGX_SPARK_LINUX.md:112",
     "docs/MULTI_GPU.md:361",
     "docs/OLDER_GPUS.md:227",
-    "docs/QWEN4_35B.md:407",
-    "docs/QWEN4_35B.md:409",
+    "docs/QWEN4_35B.md:426",
+    "docs/QWEN4_35B.md:428",
     "docs/RADEON_780M.md:93",
     "docs/RADEON_780M.md:112",
     "docs/release-notes-0.2.0.md:56",
@@ -41253,8 +41287,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "7c3f971e11",
-   "last_date": "2026-11-22",
+   "last_commit": "5228e47c61",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 (Windows) src/core/arch_defaults.cpp:196=1; gfx1103 / gfx1150 / gfx1151 (Linux, integrated) src/core/arch_defaults.cpp:376=1; sm_121 src/core/nv_defaults.cpp:66=1); opt-in elsewhere; the variable overrides it; =0 keeps MMQ",
@@ -41438,8 +41472,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "a2ca43e53b",
-   "last_date": "2026-11-22",
+   "last_commit": "27c4aa3a2a",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "prefill",
    "note": "[11-12] CUDA: the K-quant experts of UD-Q4_K_XL (Q4_K / Q5_K gate/up with a Q5_1 or Q8_0 down) are read by Strata's fused prompt kernels by default on compute capability 8.0, 8.6, 8.9 and 12.0 cards with 80 or more multiprocessors (RTX A6000, A40, RTX 3090, RTX PRO 5000 class), and with 40 to 79 on the staged launches unless STRATA_PF_FUSED_SM40=0, and on the DGX Spark (12.1) through its defaults table; =0 puts them back on MMQ, =1 takes them on every sm_80+ card. AMD: still opt-in (=1 with STRATA_PF_FUSED=1 on gfx12; on by default on gfx1151 under Windows). One layer on the RTX A6000, Q4_K / Q5_1, MMQ time / fused time with the 128-row tile: 1.65 / 1.49 / 1.52 / 1.29 / 1.04 / 0.97 / 0.88 at 300 / 1,000 / 2,048 / 4,096 / 8,192 / 20,000 / 32,768 tokens. [docs/STRIX_HALO.md:228]",
@@ -41661,8 +41695,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "prefill",
    "note": "[DRAFT] CUDA and HIP gfx12 (phase 4, opt-in, default off): a Q6_K gate/up with a Q8_0 down (UD-Q6_K_XL's 47 layers, UD-Q5_K_XL's one Q6_K layer) on the fused native kernels instead of MMQ, on any sm_80+ card and on gfx1200 / gfx1201. In a build without llama.cpp's MMQ it is on by default on both (a value you set is kept).",
@@ -41741,8 +41775,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "prefill",
    "note": "[DRAFT] CUDA and HIP gfx12 (phase 4, opt-in, default off): a Q8_0 gate/up with a Q8_0 down (the Q8_0 set, UD-Q6_K_XL's one Q8_0 layer) on the fused native kernels instead of MMQ, on any sm_80+ card and on gfx1200 / gfx1201. In a build without llama.cpp's MMQ it is on by default on both (a value you set is kept).",
@@ -41933,8 +41967,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "481a53bb47",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "prefill",
    "note": "CUDA diagnostic for bug reports, not a user setting: =0 puts compute capability 8.0, 8.6 and 8.9 cards (the sm_86 class) back on MMQ for the default list's gate/up formats (IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS; the fused prompt kernels are the default on 8.6 cards with 80+ SMs since 11-11, IQ2_XXS / IQ2_XS since 11-12, and on 8.0 and 8.9 cards since 11-12 by the same code with no card of those two run). Goes away with MMQ (release C).",
@@ -42076,11 +42110,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "189e5109f7",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "189e5109f7",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "prefill",
    "note": "Desktop sm_120 default (=0 opt-out): 1-block-per-token bit-exact fused FP32 moe_combine + gr_write_norm_rs (zero bo DRAM round-trip, 100% KL=0.000000).",
@@ -42109,11 +42143,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "189e5109f7",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "189e5109f7",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "prefill",
    "note": "Opt-in CUDA (=1 fuse, =2 live parity check vs bf16_proj) fusing next-half HC inject dot product into gr_write_norm_rs_tok_kernel.",
@@ -42349,8 +42383,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "prefill",
    "note": "[auto] off unless set, not documented for users",
@@ -42385,8 +42419,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "226310be86",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "prefill",
    "note": "Places the HC read scratch (xn16/lo/lo16/gated) in the shared attention/MoE prompt region (~63 KiB/tok less, claimed bit-exact): 1 on, 0 off. Unset: off unless a CUDA card of compute capability 8.0+ takes the #8211 parts (engine/include/strata/core/nv8211.hpp). REVIEW-NV 2026-12-07.",
@@ -42549,11 +42583,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "f3fe20a28b",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "f3fe20a28b",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "prefill",
    "note": "Minimum output width for opt-in MXFP8 dense prefill; 256 on the 2048/4/256 geometry, 1024 otherwise.",
@@ -42969,7 +43003,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4957,
+     "line": 4958,
      "value": "\"1\""
     }
    ],
@@ -42985,8 +43019,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "prefill",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 src/core/arch_defaults.cpp:75=1); opt-in elsewhere; the variable overrides it",
@@ -43474,11 +43508,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "189e5109f7",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "189e5109f7",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "prefill",
    "note": "Opt-in CUDA vectorized BF16 dot-product kernel for shared-expert scalar gate m.sg (replacing N=1 cublasGemmEx).",
@@ -43518,8 +43552,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "31a6e4abf3",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "prefill",
    "note": "A prompt layer on which the CPU prefill share took experts keeps the staged fused entry and the int8 kernels for the GPU's own experts, in a build without llama.cpp's MMQ (before, such a layer ran the GPU's experts on the FP16 path: 12 to 18 percent slower than the build with MMQ at 2,049 tokens on an RTX A4000). Unset: new rule in a build without MMQ, old rule (MMQ's groups) in a build with MMQ. =0 is the old rule everywhere, =1 the new rule in a build with MMQ too (research). src/prefill/prefill.cpp share_keeps_own_kernels, include/strata/prefill/share_own_rule.hpp.",
@@ -43920,8 +43954,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "16452b9434",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "prefill",
    "note": "[reviewed] Default on for batch slots on Linux CUDA (62853e78d, 0.2.9); =0 turns it off. [round0212/RESULTS-QUICK.md:76]",
@@ -44338,7 +44372,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22670,
+     "line": 22684,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -44379,7 +44413,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22696,
+     "line": 22710,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -44447,7 +44481,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22716,
+     "line": 22730,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -44480,7 +44514,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22939,
+     "line": 22953,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -44515,7 +44549,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22943,
+     "line": 22957,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -44550,7 +44584,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 19417,
+     "line": 19431,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -44564,11 +44598,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "02547cc9a2",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "02547cc9a2",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "program",
    "note": "Opt-in launch-first scheduling for one-row-per-slot self-committing pipelined batch windows; default off and unavailable with piped MTP.",
@@ -44651,8 +44685,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "3684cd5323",
-   "last_date": "2026-11-19",
+   "last_commit": "b8300cb0a7",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "program",
    "note": "[reviewed] Shipped as opt-in in 0.2.7 with --batch-mtp. [phaseA-tests/gh027/bodies/3794.md:1]",
@@ -44667,7 +44701,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22935,
+     "line": 22949,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -44737,7 +44771,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23776,
+     "line": 23790,
      "backend": "cuda-hip",
      "fn": "pipe_dbg_env"
     },
@@ -44894,7 +44928,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23598,
+     "line": 23612,
      "backend": "cuda-hip",
      "fn": "pipe_dbg_env"
     },
@@ -44979,7 +45013,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21889,
+     "line": 21903,
      "backend": "cuda-hip",
      "fn": "pipe_dbg_env"
     },
@@ -45018,7 +45052,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21868,
+     "line": 21882,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -45051,7 +45085,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21878,
+     "line": 21892,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -45085,7 +45119,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23523,
+     "line": 23537,
      "backend": "cuda-hip",
      "fn": "pipe_dbg_env"
     },
@@ -45125,7 +45159,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23721,
+     "line": 23735,
      "backend": "cuda-hip",
      "fn": "pipe_dbg_env"
     },
@@ -45164,7 +45198,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21885,
+     "line": 21899,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -45198,7 +45232,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23772,
+     "line": 23786,
      "backend": "cuda-hip",
      "fn": "pipe_dbg_env"
     },
@@ -45277,7 +45311,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23976,
+     "line": 23990,
      "backend": "cuda-hip",
      "fn": "pipe_dbg_env"
     }
@@ -45311,7 +45345,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21892,
+     "line": 21906,
      "backend": "cuda-hip",
      "fn": "pipe_dbg_env"
     },
@@ -45351,7 +45385,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21872,
+     "line": 21886,
      "backend": "cuda-hip",
      "fn": "pipe_dbg_env"
     },
@@ -45391,7 +45425,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23582,
+     "line": 23596,
      "backend": "cuda-hip",
      "fn": "pipe_dbg_env"
     },
@@ -45436,13 +45470,13 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 19398,
+     "line": 19412,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 19399,
+     "line": 19413,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -45693,7 +45727,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4961,
+     "line": 4962,
      "value": "\"1\""
     }
    ],
@@ -45709,8 +45743,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "65e37e9efa",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 src/core/arch_defaults.cpp:87=1); opt-in elsewhere; the variable overrides it",
@@ -45805,8 +45839,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "a2ca43e53b",
-   "last_date": "2026-11-22",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "prefill",
    "note": "[auto] documented for users (docs/DETAILS.md:1638)",
@@ -45866,8 +45900,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "a2ca43e53b",
-   "last_date": "2026-11-22",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "prefill",
    "note": "[reviewed] PR 3779 option, off by default, falls back safely. [phaseA-tests/gh027/gates/3779-sm80-checklist.md:12]",
@@ -46368,7 +46402,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 25795,
+     "line": 25833,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -46744,7 +46778,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22384,
+     "line": 22398,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -46874,8 +46908,8 @@
    "first_commit": "16c3fa0cd1",
    "first_date": "2026-11-19",
    "since": "v0.2.17",
-   "last_commit": "d28c053e67",
-   "last_date": "2026-11-22",
+   "last_commit": "27c4aa3a2a",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core",
    "note": "experts of up to N tokens may go to the CPU prompt share (default: 8; on a compute capability 12.0 card the link rule STRATA_PREFILL_CPU_SHARE_AUTO sets 32 or 64 where it raises the limit); 2,244-4,272 ms -> 1,828 ms at 4K on an x8 PCIe 4.0 link, KL ratio 1.054 [0.993, 1.120] (RESULTS-BW-E.md, RESULTS-BW-H.md)",
@@ -47193,7 +47227,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22677,
+     "line": 22691,
      "backend": "cuda-hip",
      "fn": "env_on"
     },
@@ -47849,8 +47883,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "dad6ae9ae6",
-   "last_date": "2026-11-30",
+   "last_commit": "27c4aa3a2a",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "prefill",
    "note": "[auto] on by default for some GPU architectures only (sm_121 src/core/nv_defaults.cpp:67=w4a4); opt-in elsewhere; the variable overrides it",
@@ -48069,8 +48103,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "1038736da4",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "prefill",
    "note": "[reviewed] Documented \"(opt-in; ...)\"; round0211 saw 0.0% on one card but doc lists it. [docs/DETAILS.md:1136]",
@@ -48461,8 +48495,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "d28c053e67",
-   "last_date": "2026-11-22",
+   "last_commit": "d9afe62258",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "program",
    "note": "[auto] documented for users (docs/SECOND_GPU.md:110), 1 more",
@@ -50855,7 +50889,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1969,
+     "line": 1979,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -50872,8 +50906,8 @@
    "first_commit": "3e8361992f",
    "first_date": "2026-12-04",
    "since": "v0.2.26",
-   "last_commit": "3e8361992f",
-   "last_date": "2026-12-04",
+   "last_commit": "44cede1e56",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "q4lite",
    "note": "strata-q4-lite: set runs the decode attention layers eagerly (outside the CUDA graph, host position) instead of inside the captured segments (A/B and bug hunting).",
@@ -50888,7 +50922,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 665,
+     "line": 707,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -51028,7 +51062,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 575,
+     "line": 584,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -51094,7 +51128,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 2011,
+     "line": 2021,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -51127,7 +51161,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 440,
+     "line": 441,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -51160,7 +51194,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1637,
+     "line": 1647,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -51444,31 +51478,31 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 517,
+     "line": 526,
      "backend": "hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 520,
+     "line": 529,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 520,
+     "line": 529,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 361,
+     "line": 358,
      "backend": "hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 383,
+     "line": 384,
      "backend": "hip",
      "fn": "getenv"
     }
@@ -51479,19 +51513,19 @@
    "engine_sets": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
+     "line": 358
+    },
+    {
+     "file": "engine/src/q4lite/q4_main.cpp",
      "line": 361
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 364
+     "line": 384
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 383
-    },
-    {
-     "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 386
+     "line": 387
     }
    ],
    "engine_defaults": [],
@@ -51502,8 +51536,8 @@
    "first_commit": "7c67d64799",
    "first_date": "2026-12-04",
    "since": "v0.2.26",
-   "last_commit": "032fe60b27",
-   "last_date": "2026-12-05",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "q4lite",
    "note": "strata-q4-lite: 0 turns the CUDA-graph decode segments off (on by default); for finding a graph-capture problem.",
@@ -51518,7 +51552,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1037,
+     "line": 1047,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -51584,7 +51618,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 312,
+     "line": 315,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -51657,13 +51691,13 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 406,
+     "line": 407,
      "backend": "hip",
      "fn": "env_int"
     },
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 408,
+     "line": 409,
      "backend": "cuda-hip",
      "fn": "env_int"
     }
@@ -51696,19 +51730,19 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 576,
+     "line": 585,
      "backend": "cuda-hip",
      "fn": "env_int"
     },
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 2321,
+     "line": 2331,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 2398,
+     "line": 2408,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -51731,8 +51765,8 @@
    "first_commit": "58ffc3a8ff",
    "first_date": "2026-12-04",
    "since": "v0.2.26",
-   "last_commit": "de0ced3c18",
-   "last_date": "2026-12-06",
+   "last_commit": "15888e5447",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "q4lite",
    "note": "strata-q4-lite: smallest batch (tokens) for the tensor-core grouped experts (default 64); smaller batches use the scalar grouped / per-pair kernels.",
@@ -51747,7 +51781,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 577,
+     "line": 586,
      "backend": "cuda-hip",
      "fn": "env_int"
     },
@@ -51852,19 +51886,19 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1036,
+     "line": 1046,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1262,
+     "line": 1272,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1263,
+     "line": 1273,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -51881,8 +51915,8 @@
    "first_commit": "db1c9fc905",
    "first_date": "2026-12-04",
    "since": "v0.2.26",
-   "last_commit": "fe89a7053a",
-   "last_date": "2026-12-06",
+   "last_commit": "76dbac916b",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "q4lite",
    "note": "strata-q4-lite: set turns the fused hyper-connection read (q4_hc.cu) off and runs the separate kernels (A/B and bug hunting).",
@@ -51931,13 +51965,13 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 682,
+     "line": 724,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 697,
+     "line": 739,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -51960,8 +51994,8 @@
    "first_commit": "08c92d18d5",
    "first_date": "2026-12-04",
    "since": "v0.2.26",
-   "last_commit": "ae77c60d24",
-   "last_date": "2026-12-04",
+   "last_commit": "e3759b005a",
+   "last_date": "2026-12-05",
    "status": "rollback",
    "owner": "q4lite",
    "note": "strata-q4-lite: set does not build the packed S8_K single-token GEMV weights (the earlier unpacked kernels run; uses less memory, decodes slower).",
@@ -52010,19 +52044,19 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1228,
+     "line": 1238,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 362,
+     "line": 359,
      "backend": "hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 384,
+     "line": 385,
      "backend": "hip",
      "fn": "getenv"
     }
@@ -52033,19 +52067,19 @@
    "engine_sets": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
+     "line": 359
+    },
+    {
+     "file": "engine/src/q4lite/q4_main.cpp",
      "line": 362
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 365
+     "line": 385
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 384
-    },
-    {
-     "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 387
+     "line": 388
     }
    ],
    "engine_defaults": [],
@@ -52056,8 +52090,8 @@
    "first_commit": "c80dc5c8c3",
    "first_date": "2026-12-04",
    "since": "v0.2.26",
-   "last_commit": "032fe60b27",
-   "last_date": "2026-12-05",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "q4lite",
    "note": "strata-q4-lite: set runs the shared expert on the main stream instead of the second stream (A/B and bug hunting).",
@@ -52105,8 +52139,8 @@
    "first_commit": "1a47ed2c80",
    "first_date": "2026-12-04",
    "since": "v0.2.26",
-   "last_commit": "565e9937ec",
-   "last_date": "2026-12-04",
+   "last_commit": "5db791a263",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "q4lite",
    "note": "In a q4_lite build (Qwen4-35B-A3B, the qwen4exp engine) the qwen4-opt speed-ups of alesha-pro/Strata (fused 256x8 router, lfuse and the one-token self-commit, 2048-wide BF16 reads, Q4_K as the i8 expert down type) are compiled in. CUDA: on by default, 0 turns them off at run time. HIP: they run only with STRATA_RDNA23=1 on the RX 7900 XT / RX 6700 XT, and 0 turns them off there; this switch alone turns nothing on (review M2). Not compiled into any other build.",
@@ -52193,7 +52227,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 648,
+     "line": 690,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -52228,7 +52262,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 640,
+     "line": 682,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -52291,8 +52325,8 @@
    "first_commit": "9e98049775",
    "first_date": "2026-12-04",
    "since": "v0.2.28",
-   "last_commit": "b5d5ea9292",
-   "last_date": "2026-12-05",
+   "last_commit": "1280c65f92",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "q4lite",
    "note": "strata-q4-lite: the prompt GDN scan on the matrix cores (CUDA sm_80+ f16x3 tensor-core scan; HIP gfx11 / gfx12 WMMA scan with the norm fused). Default ON; 0 is the kill switch (the FP32 chunk scan).",
@@ -52307,7 +52341,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 426,
+     "line": 427,
      "backend": "cuda-hip",
      "fn": "env_int"
     }
@@ -52340,7 +52374,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 428,
+     "line": 429,
      "backend": "cuda-hip",
      "fn": "env_int"
     }
@@ -52447,8 +52481,8 @@
    "first_commit": "9fd631cf99",
    "first_date": "2026-12-04",
    "since": "v0.2.28",
-   "last_commit": "9fd631cf99",
-   "last_date": "2026-12-04",
+   "last_commit": "361a2fa919",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "q4lite",
    "note": "strata-q4-lite on HIP gfx11 / gfx12: 0 runs the routed experts of prompt batches on the shared-memory int8 tile instead of the register-direct kernel; default 1.",
@@ -52463,7 +52497,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 427,
+     "line": 428,
      "backend": "cuda-hip",
      "fn": "env_int"
     }
@@ -52496,7 +52530,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 432,
+     "line": 433,
      "backend": "hip",
      "fn": "env_int"
     }
@@ -52568,7 +52602,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 557,
+     "line": 598,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -52601,7 +52635,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 582,
+     "line": 624,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -52650,7 +52684,7 @@
    "doc_mentions": [],
    "first_commit": "2bae9c6a3d",
    "first_date": "2026-12-05",
-   "since": null,
+   "since": "v0.2.29",
    "last_commit": "2bae9c6a3d",
    "last_date": "2026-12-05",
    "status": "rollback",
@@ -52683,7 +52717,7 @@
    "doc_mentions": [],
    "first_commit": "f79bae3b0f",
    "first_date": "2026-12-05",
-   "since": null,
+   "since": "v0.2.29",
    "last_commit": "ea867fae9f",
    "last_date": "2026-12-05",
    "status": "opt-in",
@@ -52701,13 +52735,13 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 403,
+     "line": 404,
      "backend": "cuda-hip",
      "fn": "env_int"
     },
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 457,
+     "line": 458,
      "backend": "hip",
      "fn": "getenv"
     }
@@ -52740,7 +52774,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 404,
+     "line": 405,
      "backend": "cuda-hip",
      "fn": "env_int"
     }
@@ -52773,13 +52807,13 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1393,
+     "line": 1403,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1393,
+     "line": 1403,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -52820,8 +52854,8 @@
    "first_commit": "58ffc3a8ff",
    "first_date": "2026-12-04",
    "since": "v0.2.26",
-   "last_commit": "58ffc3a8ff",
-   "last_date": "2026-12-04",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "q4lite",
    "note": "strata-q4-lite: force the pairs-per-tile of the tensor-core grouped experts (16 / 32 / 64); default by pairs per expert of the batch (measurement switch).",
@@ -52836,7 +52870,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 658,
+     "line": 667,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -52908,7 +52942,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1285,
+     "line": 1295,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -53023,11 +53057,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "e1f9d0652b",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "b75c4e75b2",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "Coalesced 128-bit cp.async.cg Q6_K INT8 Tensor Core decode (T=1..64 all N) and prefill (BM=64 BN=64 XOR-swizzled) on desktop sm_120 (0 disables; 2 decode-only; 1/3 decode+prefill; sm_80+ opt-in).",
@@ -53158,7 +53192,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4959,
+     "line": 4960,
      "value": "\"1\""
     }
    ],
@@ -53170,8 +53204,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "80a4f9b389",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 src/core/arch_defaults.cpp:79=1); opt-in elsewhere; the variable overrides it",
@@ -53268,13 +53302,13 @@
    "doc_mentions": [
     "docs/DETAILS.md:1522",
     "docs/NVIDIA_V100.md:57",
-    "docs/QWEN4_35B.md:407"
+    "docs/QWEN4_35B.md:426"
    ],
    "first_commit": "e6efa2b169",
    "first_date": "2026-11-19",
    "since": "v0.2.17",
-   "last_commit": "d28c053e67",
-   "last_date": "2026-11-22",
+   "last_commit": "31a6e4abf3",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "Q8_0 one-row kernel for decode; on for compute capability 12.0 cards, off elsewhere; bit-exact, decode +1.2% (RESULTS-BW-C.md); =0 is the way back",
@@ -53442,7 +53476,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4959,
+     "line": 4960,
      "value": "\"1\""
     }
    ],
@@ -53456,8 +53490,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 src/core/arch_defaults.cpp:78=1); opt-in elsewhere; the variable overrides it",
@@ -53577,11 +53611,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "766c6819d9",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[reviewed] Coalesced SMEM-staged Q8_0 INT8 Tensor Core GEMM on sm_80+; set =0 to disable. [engine/src/kernels/cuda/dense_i8_tc.cu:2162]",
@@ -53691,13 +53725,13 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4961,
+     "line": 4962,
      "value": "\"1\""
     }
    ],
    "launch_reads": [],
    "doc_mentions": [
-    "docs/QWEN4_35B.md:407",
+    "docs/QWEN4_35B.md:426",
     "docs/RADEON_780M.md:87",
     "docs/release-notes-0.2.7.md:52",
     "docs/STRIX_HALO.md:117",
@@ -53709,8 +53743,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "dcfc17bfa5",
-   "last_date": "2026-12-04",
+   "last_commit": "d5de391141",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 src/core/arch_defaults.cpp:86=1); opt-in elsewhere; the variable overrides it",
@@ -53757,8 +53791,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "research",
    "owner": "core",
    "note": "[reviewed] HC up fused-quantize kernel variant with sub-switch; tuning experiment. [notes-143-amdk.md:102]",
@@ -53957,11 +53991,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "1912a58ef9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "4f525ac3f6",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "Opt-in compact 64-slot QSA decode attention batching; off by default. FP8 pools retain the 8-slot path.",
@@ -54327,11 +54361,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1574"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "d35c33bdf5",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "qsa-prefill",
    "note": "CUDA sm_80+ G=8 FP16-KV QSA prompt attention v3 with the fused gate epilogue: 1 = Ozaki, 2 = fast single FP16; unset / 0 = the released prompt_attn_kernel. Not bit-exact with fp16 KV, so opt-in on every card (it defaulted to 1). REVIEW-NV 2026-12-07 B2.",
@@ -54393,8 +54427,8 @@
     "docs/QSAROWS.md:51",
     "docs/QSAROWS.md:53",
     "docs/QSAROWS.md:70",
-    "docs/QWEN4_35B.md:407",
-    "docs/QWEN4_35B.md:409",
+    "docs/QWEN4_35B.md:426",
+    "docs/QWEN4_35B.md:428",
     "docs/bench-results/2026-12-05-community-rx-9070-xt-linux-hip/README.md:82"
    ],
    "first_commit": "4058aa782b",
@@ -54521,8 +54555,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "0f1738e611",
-   "last_date": "2026-11-22",
+   "last_commit": "a31b5fe009",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core",
    "note": "[auto] documented for users (docs/DETAILS.md:1114), 1 more",
@@ -54620,8 +54654,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "d35c33bdf5",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "kernels/cuda",
    "note": "[reviewed] Forced Turing-warp scorer switch; crashes P100, not for sm_60. [phaseA-tests/notes-145-perfprs.md:48]",
@@ -54671,7 +54705,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 24536,
+     "line": 24550,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -54925,7 +54959,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4531,
+     "line": 4532,
      "value": "base.get(\"ramKeep\""
     }
    ],
@@ -54982,14 +55016,14 @@
     "docs/AMD_HIP.md:635",
     "docs/AMD_HIP.md:637",
     "docs/AMD_HIP.md:662",
-    "docs/QWEN4_35B.md:426",
-    "docs/QWEN4_35B.md:431"
+    "docs/QWEN4_35B.md:445",
+    "docs/QWEN4_35B.md:450"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "f32bbfb93f",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "hip",
    "note": "=1 (exactly) turns on the RX 7900 XT (gfx1100) / RX 6700 XT (gfx1031) speed path, strata and strata-q4-lite; any other card prints one refusal line and runs the default paths. Changes answers in the last bits; docs/AMD_HIP.md The Control sets it (with STRATA_RDNA23_EXACT=1) in the engine environment of a .strata build on a discrete gfx1100 (RX 7900 XT / XTX / GRE), engine 0.1.76 or newer; the engine's card guard takes the RX 7900 XT. STRATA_RDNA23=0 in the run config env or the environment turns that off (docs/QWEN4_35B.md section 15).",
@@ -55020,11 +55054,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:639"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1: =0 turns off the hybrid CPU / GPU experts (AVX-512 pool for the RAM experts of short chunks); docs/AMD_HIP.md",
@@ -55060,13 +55094,13 @@
    "launch_reads": [],
    "doc_mentions": [
     "docs/AMD_HIP.md:623",
-    "docs/QWEN4_35B.md:426"
+    "docs/QWEN4_35B.md:445"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "e7f49e5ec4",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "hip",
    "note": "with STRATA_RDNA23=1: only the parts meant to keep the switch-off bits. Same greedy answers and golden top-1 / KL inside the band, NOT bit for bit: the strata CPU prompt share uses C expf where the GPU uses __expf; FUSE_HITS, ONE_TOKEN_COMMIT, QFUSE_HC, I8_DEFER, GU_NT512, PF_SHARE_OWN, KQ_SPLIT and the K-quant tile-8 int8 kernels are claimed exact and not gated (no identity gate yet). Under EXACT no ADAPT_OVERLAP, no q4lite CPU expert where the switch-off path takes the tensor-core route, no drafter vocabulary subset; docs/AMD_HIP.md Set by the Control together with STRATA_RDNA23=1 for a .strata build on a gfx1100 (a value of your own for either name keeps the pair out).",
@@ -55103,11 +55137,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:653"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "7928ec5d87",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "7928ec5d87",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "hip",
    "note": "strata HIP, under STRATA_RDNA23=1: =1 arms the CPU prompt share on the RX 7900 XT too; docs/AMD_HIP.md",
@@ -55138,11 +55172,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:641"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1: =0 turns off the fused 8-bit hyper-connection decode read; docs/AMD_HIP.md",
@@ -55173,11 +55207,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:655"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "bf8c7cc7bb",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "hip",
    "note": "strata HIP, under STRATA_RDNA23=1 without EXACT: set (any value) keeps the default --pcie-frac instead of 0; docs/AMD_HIP.md",
@@ -55192,13 +55226,13 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 890,
+     "line": 943,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 2198,
+     "line": 2226,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -55214,11 +55248,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:644"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1 with the drafter and no --lookup: lookup minimum match (default 3); 0 keeps the --lookup default; docs/AMD_HIP.md",
@@ -55249,11 +55283,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:642"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1: =0 turns off the RDNA23 drafter settings (eager verify windows, SPEC_K, LOOKUP); docs/AMD_HIP.md",
@@ -55290,11 +55324,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:657"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "7928ec5d87",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "7928ec5d87",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "hip",
    "note": "strata, under STRATA_RDNA23=1: =1 takes the drafter's reduced vocabulary under EXACT too (on by default without EXACT); docs/AMD_HIP.md",
@@ -55331,11 +55365,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:654"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "31a6e4abf3",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "80a4f9b389",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "hip",
    "note": "strata, under STRATA_RDNA23=1: =1 turns off the int8 CPU expert pairs of the CPU prompt share (under EXACT they run only for chunks of 1536+ tokens); docs/AMD_HIP.md",
@@ -55366,11 +55400,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:658"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "7928ec5d87",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "7928ec5d87",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "hip",
    "note": "strata, under STRATA_RDNA23=1: set (any value) turns off the drafter's reduced vocabulary; docs/AMD_HIP.md",
@@ -55407,11 +55441,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:652"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "31a6e4abf3",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "7928ec5d87",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "hip",
    "note": "strata HIP, under STRATA_RDNA23=1: =1 does not arm the CPU prompt share on the RX 6700 XT; docs/AMD_HIP.md",
@@ -55426,7 +55460,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 722,
+     "line": 764,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -55442,11 +55476,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:650"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "57e8cf4953",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "57e8cf4953",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1: set (any value) reads the n-gram table as without the switch instead of mapping it; docs/AMD_HIP.md",
@@ -55477,11 +55511,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:645"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1 on the RX 7900 XT: =0 turns off the direct code-list prompt experts; docs/AMD_HIP.md",
@@ -55496,7 +55530,7 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_engine.cu",
-     "line": 1169,
+     "line": 1179,
      "backend": "cuda-hip",
      "fn": "env_int"
     }
@@ -55512,11 +55546,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:648"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1: VRAM the prompt stage buffer leaves free when the card is short (default 128, at least 64); docs/AMD_HIP.md",
@@ -55547,11 +55581,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:646"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1: =0 turns off the VRAM stage buffer for prompt experts that live in RAM; docs/AMD_HIP.md",
@@ -55582,11 +55616,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:647"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "5e3e4cba5c",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1: size of the prompt stage buffer in MiB (default 160, at least 32); q4_main.cpp adds it to the VRAM reserve unless --vram-reserve was given (review M5); docs/AMD_HIP.md",
@@ -55617,11 +55651,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:659"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "bf8c7cc7bb",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "hip",
    "note": "strata HIP, under STRATA_RDNA23=1: n-gram table reads in flight (1..1024; default 256 when --ple-inflight was not given); docs/AMD_HIP.md",
@@ -55652,11 +55686,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:649"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1 on the RX 6700 XT: =0 turns off the RDNA2 prompt kernels for chunks of 16+ tokens (the lossy parts are off under EXACT); docs/AMD_HIP.md",
@@ -55671,13 +55705,13 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 322,
+     "line": 325,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 322,
+     "line": 325,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -55693,11 +55727,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:651"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "d5c5dd7a03",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "q4lite: =1 (or --rdna23-selftest) prints the CPU pool self-test (AVX-512 pool against the scalar CPU expert, bit for bit; the GPU is not part of it) and exits; docs/AMD_HIP.md",
@@ -55728,11 +55762,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:656"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "bf8c7cc7bb",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "hip",
    "note": "strata HIP, under STRATA_RDNA23=1 with --mtp: draft length (2 up to the verify width; default --spec); docs/AMD_HIP.md",
@@ -55747,13 +55781,13 @@
    "reads": [
     {
      "file": "engine/src/q4lite/q4_main.cpp",
-     "line": 877,
+     "line": 930,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/q4lite/q4_mtp.cu",
-     "line": 2186,
+     "line": 2214,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -55769,11 +55803,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:643"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1 with the drafter: draft length 1..8 (default --spec, 3 for --spec 2 when experts live in RAM); docs/AMD_HIP.md",
@@ -55804,11 +55838,11 @@
    "doc_mentions": [
     "docs/AMD_HIP.md:640"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "556a2d9808",
+   "first_date": "2026-12-06",
+   "since": "v0.2.29",
+   "last_commit": "556a2d9808",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "q4lite",
    "note": "q4lite, under STRATA_RDNA23=1: threads of the AVX-512 CPU expert pool (default physical cores, at most 16; 1..64); docs/AMD_HIP.md",
@@ -55851,8 +55885,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "prefill",
    "note": "[reviewed] Documented =1 / =all GEMM in FP32 for RDNA2. [docs/AMD_HIP.md:516]",
@@ -55897,8 +55931,8 @@
    "first_commit": "d31256b79d",
    "first_date": "2026-11-21",
    "since": "v0.2.19",
-   "last_commit": "d31256b79d",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "rollback",
    "owner": "kernels/cuda",
    "note": "default on in engine/src/kernels/cuda/rdna_mmvq.cu:402,406; =0 rolls back RDNA K-quant all-format fast decode",
@@ -55930,8 +55964,8 @@
    "first_commit": "d31256b79d",
    "first_date": "2026-11-21",
    "since": "v0.2.19",
-   "last_commit": "d31256b79d",
-   "last_date": "2026-11-21",
+   "last_commit": "066ec78cec",
+   "last_date": "2026-12-06",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "RDNA Q6_K MMVQ kernel override in engine/src/kernels/cuda/rdna_mmvq.cu:374",
@@ -56055,7 +56089,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22118,
+     "line": 22132,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -56092,7 +56126,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22167,
+     "line": 22181,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -56266,7 +56300,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 9763,
+     "line": 9766,
      "value": "6"
     },
     {
@@ -56357,7 +56391,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 8159,
+     "line": 8160,
      "value": "frozenset({\"0\""
     }
    ],
@@ -56416,11 +56450,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "a0d31c3858",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "a0d31c3858",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "Opt-in expert-indexed CUDA resident_plan kernel: 0 legacy (default), 1 exact legacy group order, 2 hot-first LPT order (bitwise MoE output).",
@@ -56767,11 +56801,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "649431b15d",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "649431b15d",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "Opt-in single-launch bit-exact FP32 16-col grid-tiled wide BF16 projection for T=17..64 on W64 builds; default off (preserves BF16 TC/DSM router).",
@@ -57178,17 +57212,17 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 325,
+     "line": 326,
      "value": "7"
     },
     {
      "file": "terminal/setup.py",
-     "line": 2426,
+     "line": 2427,
      "value": "7"
     },
     {
      "file": "terminal/setup.py",
-     "line": 5240,
+     "line": 5241,
      "value": "\"0\""
     },
     {
@@ -57256,11 +57290,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "bd4c72a9bb",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "bd4c72a9bb",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core/verify",
    "note": "[reviewed] Enable fused 256x8 router + exact 64-bin LPT descending-count resident plan for wide-64 decode windows (n_tok=9..64, q4_lite all-resident); default on, 0 restores two-launch router + resident_plan. [engine/src/core/verify.cpp]",
@@ -57523,8 +57557,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "b47c2377cf",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "kernels/cuda",
    "note": "[auto] off unless set, not documented for users",
@@ -57661,8 +57695,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4058aa782b",
-   "last_date": "2026-11-17",
+   "last_commit": "1912a58ef9",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "kernels/qsa_slots_parity.cpp",
    "note": "[auto] off unless set, not documented for users",
@@ -57862,11 +57896,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1574"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "63717d0ae1",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "qsa",
    "note": "QSA block scorer tensor-core mode (sm_80+): unset / 0 = 3xTF32 (0.1.75.1), 1 = FP16, 2 = BF16, 3 = 22-bit Ozaki 3xFP16. 3 is not bit-exact to the released scorer, so it is opt-in on every card (it defaulted on desktop sm_120). REVIEW-NV 2026-12-07 B2.",
@@ -58137,11 +58171,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1569"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "63717d0ae1",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "0f83f4f5b9",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "qsa",
    "note": "V2 3xTF32 tensor-core QSA block scorer (sm_80+, claimed bit-exact): 1 on, 0 = block_scores_tc_kernel. Unset: off (0.1.75.1) unless the #8211 parts are asked for (engine/include/strata/core/nv8211.hpp: STRATA_NV8211=1 on any NVIDIA card, or the card's architecture switch =1: STRATA_SM120_PERF=1 on a desktop RTX PRO 6000 / 5090 / 5080, STRATA_SM120_5070=1, STRATA_SM120_UNMEASURED=1, STRATA_SM121/89/86/70/60_PERF=1; never on HIP, Metal or SYCL). REVIEW-NV 2026-12-07.",
@@ -58400,8 +58434,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "7c3f971e11",
-   "last_date": "2026-11-22",
+   "last_commit": "69bfba3361",
+   "last_date": "2026-12-05",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (? src/core/arch_defaults.cpp:166=1; gfx1151 (Windows) src/core/arch_defaults.cpp:179=1); opt-in elsewhere; the variable overrides it",
@@ -58456,7 +58490,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23393,
+     "line": 23407,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -58489,7 +58523,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23396,
+     "line": 23410,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -58723,7 +58757,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4961,
+     "line": 4962,
      "value": "\"1\""
     }
    ],
@@ -58813,11 +58847,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "9f3256aee3",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "9f3256aee3",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "On desktop sm_120 (W64): fused 2-launch Q8_0 INT8-TC shared expert (Stage 1 fuses gate+up+SwiGLU+Q8_1 + optional BF16 scalar gate dot and reuses fused_gr nat_xq_; Stage 2 fuses down+sigmoid scale). Default 1 on desktop sm_120 (T>=24), 2 enables T>=9, opt-in on sm_80+/sm_121, 0 disables.",
@@ -58892,16 +58926,16 @@
     "docs/DGX_SPARK_LINUX.md:116",
     "docs/NVIDIA_V100.md:57",
     "docs/OLDER_GPUS.md:150",
-    "docs/QWEN4_35B.md:405",
-    "docs/QWEN4_35B.md:408",
+    "docs/QWEN4_35B.md:424",
+    "docs/QWEN4_35B.md:427",
     "docs/bench-results/2026-12-06-community-rx-6900-xt-qwen4-35b-a3b-q6k-384k/README.md:68",
     "docs/bench-results/2026-12-06-community-rx-6900-xt-qwen4-35b-a3b-q6k-384k/README.md:135"
    ],
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "534802c8dc",
-   "last_date": "2026-11-22",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (sm_86 src/core/nv_defaults.cpp:34=2; sm_60 src/core/nv_defaults.cpp:47=2; sm_121 src/core/nv_defaults.cpp:76=2); opt-in elsewhere; the variable overrides it",
@@ -58949,7 +58983,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 18193,
+     "line": 18195,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -59066,7 +59100,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 18089,
+     "line": 18091,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -59181,7 +59215,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 18948,
+     "line": 18962,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -59214,7 +59248,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 18938,
+     "line": 18952,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -59296,11 +59330,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1563"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "0f83f4f5b9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core/nv8211",
    "note": "1 = the desktop RTX 5070 12 GB (46-50 SMs, 11-13 GiB) takes the #8211 parts (engine/include/strata/core/nv8211.hpp); unset: the released behaviour. STRATA_SM120_PERF=0 or STRATA_NV8211=0 still win. REVIEW-NV 2026-12-07.",
@@ -59360,8 +59394,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "e6c2d002e2",
-   "last_date": "2026-11-23",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core/nv8211",
    "note": "0 = compute capability 12.0 turns off the released sm_120 bundle of nv_defaults (as in 0.1.75.1: this is NOT the 0.1.75.1 path, which keeps the bundle on) and keeps the #8211 parts off. 1 =1 also turns on the #8211 parts (engine/include/strata/core/nv8211.hpp, opt-in) on the measured desktop RTX PRO 6000 Blackwell / RTX 5090 / RTX 5080 (other 12.0 cards: STRATA_SM120_5070 / STRATA_SM120_UNMEASURED); =0 keeps them off even with STRATA_NV8211=1. REVIEW-NV 2026-12-07.",
@@ -59392,11 +59426,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1564"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "0f83f4f5b9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core/nv8211",
    "note": "1 = a compute capability 12.0 card outside the measured desktop SKUs (RTX 50 laptops, 5070 Ti, 5060 / 5060 Ti, RTX PRO 4000/5000; also the 5070 12 GB) takes the #8211 parts; unset: the released behaviour. REVIEW-NV 2026-12-07.",
@@ -59448,8 +59482,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "e6c2d002e2",
-   "last_date": "2026-11-23",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core/nv8211",
    "note": "0 = compute capability 12.1 (GB10, DGX Spark) turns off its released nv_defaults set (docs/DGX_SPARK_LINUX.md). 1 =1 also turns on the #8211 parts (engine/include/strata/core/nv8211.hpp, opt-in) on 12.1; =0 keeps them off even with STRATA_NV8211=1. REVIEW-NV 2026-12-07.",
@@ -59487,8 +59521,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "e6c2d002e2",
-   "last_date": "2026-11-23",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core/nv8211",
    "note": "0 = Pascal turns off its released nv_defaults bundle (docs/OLDER_GPUS.md). 1 =1 also turns on the #8211 parts (engine/include/strata/core/nv8211.hpp, opt-in) on 6.0 / 6.1; =0 keeps them off even with STRATA_NV8211=1. REVIEW-NV 2026-12-07.",
@@ -59617,8 +59651,8 @@
    "first_commit": "534802c8dc",
    "first_date": "2026-11-22",
    "since": "v0.2.20",
-   "last_commit": "e6c2d002e2",
-   "last_date": "2026-11-23",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core/nv_defaults",
    "note": "PR #6529: 0 = Volta sm_70 turns off its released nv_defaults bundle. 1 =1 also turns on the #8211 parts (engine/include/strata/core/nv8211.hpp, opt-in) on 7.0; =0 keeps them off even with STRATA_NV8211=1. A V100 4K prompt was 4.8 % slower with them (review S6). REVIEW-NV 2026-12-07.",
@@ -59794,8 +59828,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "e6c2d002e2",
-   "last_date": "2026-11-23",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "rollback",
    "owner": "core/nv_defaults",
    "note": "0 = Ampere sm_86 turns off its released nv_defaults bundle. 1 =1 also turns on the #8211 parts (engine/include/strata/core/nv8211.hpp, opt-in) on 8.6; =0 keeps them off even with STRATA_NV8211=1. REVIEW-NV 2026-12-07.",
@@ -59829,8 +59863,8 @@
    "first_commit": "a2ca43e53b",
    "first_date": "2026-11-22",
    "since": "v0.2.19",
-   "last_commit": "e6c2d002e2",
-   "last_date": "2026-11-23",
+   "last_commit": "be0c00879d",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "core/nv8211",
    "note": "Ada (compute capability 8.9, RTX 40): 1 =1 also turns on the #8211 parts (engine/include/strata/core/nv8211.hpp, opt-in) on 8.9; =0 keeps them off even with STRATA_NV8211=1. REVIEW-NV 2026-12-07.",
@@ -59903,8 +59937,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "a389331b93",
-   "last_date": "2026-12-04",
+   "last_commit": "5db791a263",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:58=3; gfx1151 (Windows) src/core/arch_defaults.cpp:102=3); opt-in elsewhere; the variable overrides it",
@@ -59933,7 +59967,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21632,
+     "line": 21646,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -59994,7 +60028,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 21602,
+     "line": 21616,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -60039,7 +60073,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 24293,
+     "line": 24307,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60055,11 +60089,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1572"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "766c6819d9",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "d9afe62258",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "program",
    "note": "Defer DFlash2 context updates across consecutive solo suffix-draft rounds (up to 2000 rows): 1 on, 0 = flush every round; never on Metal. Unset: off (0.1.75.1) unless, for the engine's main card, the #8211 parts are asked for (engine/include/strata/core/nv8211.hpp: STRATA_NV8211=1 on any NVIDIA card, or the card's architecture switch =1: STRATA_SM120_PERF=1 on a desktop RTX PRO 6000 / 5090 / 5080, STRATA_SM120_5070=1, STRATA_SM120_UNMEASURED=1, STRATA_SM121/89/86/70/60_PERF=1; never on HIP, Metal or SYCL). REVIEW-NV 2026-12-07.",
@@ -60187,13 +60221,13 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17545,
+     "line": 17546,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26641,
+     "line": 26679,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60216,7 +60250,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 12430,
+     "line": 12695,
      "value": "1"
     }
    ],
@@ -60225,8 +60259,8 @@
     "docs/DETAILS.md:680",
     "docs/DGX_SPARK_LINUX.md:117",
     "docs/DGX_SPARK_LINUX.md:141",
-    "docs/QWEN4_35B.md:392",
-    "docs/QWEN4_35B.md:410"
+    "docs/QWEN4_35B.md:411",
+    "docs/QWEN4_35B.md:429"
    ],
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
@@ -60247,7 +60281,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26691,
+     "line": 26729,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60317,7 +60351,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 25643,
+     "line": 25681,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60615,13 +60649,13 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23309,
+     "line": 23323,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26644,
+     "line": 26682,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60654,7 +60688,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 23310,
+     "line": 23324,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60687,7 +60721,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26629,
+     "line": 26667,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60720,7 +60754,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26734,
+     "line": 26772,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -61289,7 +61323,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22678,
+     "line": 22692,
      "backend": "cuda-hip",
      "fn": "env_on"
     }
@@ -61701,7 +61735,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 25614,
+     "line": 25652,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -61929,7 +61963,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 27563,
+     "line": 27601,
      "backend": "hip",
      "fn": "getenv"
     }
@@ -62400,7 +62434,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 25137,
+     "line": 25175,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -62481,7 +62515,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 25175,
+     "line": 25213,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -62608,7 +62642,7 @@
    "doc_mentions": [],
    "first_commit": "de8d8c508e",
    "first_date": "2026-12-05",
-   "since": null,
+   "since": "v0.2.29",
    "last_commit": "de8d8c508e",
    "last_date": "2026-12-05",
    "status": "opt-in",
@@ -62641,7 +62675,7 @@
    "doc_mentions": [],
    "first_commit": "de8d8c508e",
    "first_date": "2026-12-05",
-   "since": null,
+   "since": "v0.2.29",
    "last_commit": "de8d8c508e",
    "last_date": "2026-12-05",
    "status": "opt-in",
@@ -62664,7 +62698,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17521,
+     "line": 17522,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -62680,11 +62714,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1572"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "50351fc750",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "d9afe62258",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "spec",
    "note": "JSON-escaped and unified-diff shadow proposers of the suffix drafter (needs the pack's tokenizer): 1 on, 0 off. Unset: off (0.1.75.1) unless, for the engine's main card, the #8211 parts are asked for (engine/include/strata/core/nv8211.hpp: STRATA_NV8211=1 on any NVIDIA card, or the card's architecture switch =1: STRATA_SM120_PERF=1 on a desktop RTX PRO 6000 / 5090 / 5080, STRATA_SM120_5070=1, STRATA_SM120_UNMEASURED=1, STRATA_SM121/89/86/70/60_PERF=1; never on HIP, Metal or SYCL). REVIEW-NV 2026-12-07.",
@@ -62715,11 +62749,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1571"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "d9afe62258",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "d9afe62258",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "spec",
    "note": "The suffix (prompt lookup) drafter's index: 1 = the #8211 index (8 ways, a 6-gram table, a cursor hint; about 3x the index memory), 0 = the 0.1.75.1 index (4 ways of the trigram table). Unset: off (0.1.75.1) unless, for the engine's main card, the #8211 parts are asked for (engine/include/strata/core/nv8211.hpp: STRATA_NV8211=1 on any NVIDIA card, or the card's architecture switch =1: STRATA_SM120_PERF=1 on a desktop RTX PRO 6000 / 5090 / 5080, STRATA_SM120_5070=1, STRATA_SM120_UNMEASURED=1, STRATA_SM121/89/86/70/60_PERF=1; never on HIP, Metal or SYCL). strata-q4-lite: on with STRATA_NV_Q4. Tests and tools: on. REVIEW-NV 2026-12-07.",
@@ -64366,7 +64400,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22803,
+     "line": 22817,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -64486,7 +64520,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 22720,
+     "line": 22734,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -65018,11 +65052,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1569"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "63717d0ae1",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "63717d0ae1",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "qsa",
    "note": "512-thread register top-k for prompt active_blocks <= 4096 (claimed bit-exact; M1 race fixed): 1 on, 0 off. Unset: off (0.1.75.1) unless the #8211 parts are asked for (engine/include/strata/core/nv8211.hpp: STRATA_NV8211=1 on any NVIDIA card, or the card's architecture switch =1: STRATA_SM120_PERF=1 on a desktop RTX PRO 6000 / 5090 / 5080, STRATA_SM120_5070=1, STRATA_SM120_UNMEASURED=1, STRATA_SM121/89/86/70/60_PERF=1; never on HIP, Metal or SYCL). REVIEW-NV 2026-12-07.",
@@ -65297,8 +65331,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "69bfba3361",
+   "last_date": "2026-12-05",
    "status": "default",
    "owner": "kernels/cuda",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 src/core/arch_defaults.cpp:76=4096); opt-in elsewhere; the variable overrides it",
@@ -65452,11 +65486,11 @@
    "doc_mentions": [
     "docs/DETAILS.md:1570"
    ],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "63717d0ae1",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "63717d0ae1",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "qsa",
    "note": "Minimum active_blocks for the 2-pass radix QSA top-k (claimed bit-exact; 0 = off, 1 = 4096). Unset: off (0.1.75.1) unless the #8211 parts are asked for (engine/include/strata/core/nv8211.hpp: STRATA_NV8211=1 on any NVIDIA card, or the card's architecture switch =1: STRATA_SM120_PERF=1 on a desktop RTX PRO 6000 / 5090 / 5080, STRATA_SM120_5070=1, STRATA_SM120_UNMEASURED=1, STRATA_SM121/89/86/70/60_PERF=1; never on HIP, Metal or SYCL). (then 4096). REVIEW-NV 2026-12-07.",
@@ -65748,7 +65782,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 25886,
+     "line": 25924,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -65825,13 +65859,13 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26469,
+     "line": 26507,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26506,
+     "line": 26544,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -65985,7 +66019,7 @@
    "launch_sets": [
     {
      "file": "terminal/setup.py",
-     "line": 4960,
+     "line": 4961,
      "value": "\"1\""
     }
    ],
@@ -66000,8 +66034,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "53f59c0640",
-   "last_date": "2026-11-22",
+   "last_commit": "7928ec5d87",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (gfx12 src/core/arch_defaults.cpp:53=1; gfx1151 src/core/arch_defaults.cpp:83=1); opt-in elsewhere; the variable overrides it",
@@ -66016,7 +66050,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 26299,
+     "line": 26337,
      "backend": "cuda",
      "fn": "getenv"
     }
@@ -66030,11 +66064,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "first_commit": null,
-   "first_date": null,
-   "since": null,
-   "last_commit": null,
-   "last_date": null,
+   "first_commit": "9a9823470d",
+   "first_date": "2026-12-07",
+   "since": "v0.2.29",
+   "last_commit": "9a9823470d",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "spec",
    "note": "Default 1 on desktop sm_120 (opt-in elsewhere; 0 disables): zero-retrain T<=8 UBTree DFlash2 selector + 0-ULP DFS GDN tree verify with piecewise Dinkelbach prefix.",
@@ -66596,8 +66630,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "34b82b5409",
-   "last_date": "2026-11-21",
+   "last_commit": "b1e4fe1db0",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "[auto] on by default for some GPU architectures only (gfx1151 (Windows) src/core/arch_defaults.cpp:227=1); opt-in elsewhere; the variable overrides it",
@@ -66829,8 +66863,8 @@
    "first_commit": "a14c910fe6",
    "first_date": "2026-11-21",
    "since": "v0.2.19",
-   "last_commit": "7e1f6a04fa",
-   "last_date": "2026-11-27",
+   "last_commit": "27c4aa3a2a",
+   "last_date": "2026-12-07",
    "status": "default",
    "owner": "core",
    "note": "enabled by default on sm_86, gfx12, sm_121 via engine/src/core/nv_defaults.cpp:74,103,135,217 (read in verify.cpp:1419,1426)",
@@ -66922,8 +66956,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "7e1f6a04fa",
-   "last_date": "2026-11-27",
+   "last_commit": "bf8c7cc7bb",
+   "last_date": "2026-12-06",
    "status": "default",
    "owner": "core",
    "note": "[reviewed] strata-sycl.sh sets it =1 for Intel users; launch-script set. [docs/INTEL.md:45]",
@@ -67683,8 +67717,8 @@
    "first_commit": "e78cd033ca",
    "first_date": "2026-11-21",
    "since": "v0.2.19",
-   "last_commit": "431a26db11",
-   "last_date": "2026-11-21",
+   "last_commit": "8c9f9c0cf2",
+   "last_date": "2026-12-07",
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "opt-in bitplane value-head kernel in engine/src/kernels/cuda/vhead_bitplane.cu:674",
@@ -67718,8 +67752,8 @@
    "first_commit": "4058aa782b",
    "first_date": "2026-11-17",
    "since": "v0.2.16",
-   "last_commit": "4e94b05592",
-   "last_date": "2026-11-19",
+   "last_commit": "693a1e1c40",
+   "last_date": "2026-12-07",
    "status": "research",
    "owner": "kernels/cpu",
    "note": "[auto] off unless set, not documented for users",

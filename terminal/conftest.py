@@ -21,6 +21,61 @@ def _fresh_host_memory():
     yield
     forget()
 
+@_pytest.fixture(autouse=True, scope="module")
+def _session_settings_back():
+    """The session's settings files (the config home below: %APPDATA%\\Strata\\settings.json, ~/.config/strata/settings.json) are shared by every
+    test file of the process. A file that saved a data folder there (setup's migration, the app's data-folder choice) and did not clear it sent a
+    later file's strata_mcp.Strata.data_dir() to that folder instead of its STRATA_DATA_DIR (test_qwen4_download_label counted a shard that was
+    there as missing). Which file comes later depends on the order (tools/check runs the files in several processes), so each file ends with
+    the files as they were when it started."""
+    paths = [os.path.join(_home, "Strata", "settings.json"), os.path.join(_home, "strata", "settings.json")]
+    saved = {}
+    for p in paths:
+        try:
+            with open(p, "rb") as f:
+                saved[p] = f.read()
+        except OSError:
+            saved[p] = None
+    yield
+    for p, data in saved.items():
+        try:
+            if data is None:
+                if os.path.exists(p):
+                    os.remove(p)
+            else:
+                with open(p, "wb") as f:
+                    f.write(data)
+        except OSError:
+            pass
+
+
+_SETUP_RUN_GLOBALS = ("OLD_GPUS", "GPU_PICK", "_OWN_FIRST")
+
+
+@_pytest.fixture(autouse=True)
+def _setup_run_globals_back():
+    """setup.start() and setup.main() set module globals for the rest of their run (`global OLD_GPUS, GPU_PICK`, `_OWN_FIRST`). In a test the run ends
+    with the test: a test that started an old card left OLD_GPUS set, and a later test in the same process saw a GTX 1080 as usable
+    (local_build_archs kept sm_61). The order of the files decides which test comes later (tools/check runs them in several processes), so each test
+    gets them back as they were."""
+    import sys as _sys
+    mod = _sys.modules.get("setup")
+    before = {n: getattr(mod, n) for n in _SETUP_RUN_GLOBALS if hasattr(mod, n)} if mod is not None else {}
+    # SHAPE_ENGINE is filled in place by an install of a shape model (HY-4, Inkling, Ling, Qwen4): a later Qwen3.6 install then wrote
+    # "component:strata-hy4" for its engine instead of "component:strata-engine"
+    shape = dict(mod.SHAPE_ENGINE) if mod is not None and isinstance(getattr(mod, "SHAPE_ENGINE", None), dict) else {}
+    yield
+    mod = _sys.modules.get("setup")
+    if mod is None:
+        return
+    for n in _SETUP_RUN_GLOBALS:
+        if hasattr(mod, n):
+            setattr(mod, n, before.get(n))   # all three start as None in setup.py (also for a module the test imported first)
+    if isinstance(getattr(mod, "SHAPE_ENGINE", None), dict):
+        mod.SHAPE_ENGINE.clear()
+        mod.SHAPE_ENGINE.update(shape)       # empty at the start of setup.py
+
+
 @_pytest.fixture(autouse=True)
 def _no_language_of_the_box():
     """The draft vocabulary follows the computer's languages (strata_control/drafting.py auto_vocab): a test that starts the drafter must not depend on the language, regional format or keyboards of the

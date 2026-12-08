@@ -1,12 +1,14 @@
-# 上游 main 合併（引擎 0.1.76 預備版，12/08，分支 `merge/upstream-0.1.76`）
+# 上游 0.2.29 合併（Control 0.1.77，12/08，分支 `merge/upstream-0.2.29`）
 
-- [x] 285 個上游 commit、18 檔衝突：fork 較快的留（router S6 在 CUDA 預設開、HC 融合只到 3 列、小批次分組 tn=8、MTP TF32、雙卡 peer、CPU 專家）；上游新功能並存（Strix Halo、RDNA23、NV/Blackwell 選用路徑、GSQ-RCO）。T4 的 GDN 修正上游做法相同，改用上游版（`STRATA_GDN_KKT_SWZ` 移除）。
-- [x] 兩套 DFlash2 並存：fork 版 `--df2`（`Q4Df2`，tap 成員改名 `ptaps_dev`／`ptap_slot`）、上游 Blackwell 版 `--dflash2`。`build-q4lite.bat` 加 `-DQ4LITE_BW_Q4=ON`（不設環境變數時走原路徑）。
-- [x] 實測（Compact 雙卡，4 題各 128 字）：舊／新一般 64.3／65.7、DFlash2 77.4／78.0 tok/s。上游 BW DFlash2 只有 52.6；`STRATA_NV_Q4=1` FAST 讓我們的 DFlash2 到 97.6 但第 1–3 字就與一般解碼不同（有損），EXACT 也對不上 → 不採用。Qwen3.8 主引擎新舊交替各 4 次在雜訊內，啟動紀錄（去數字）相同。
-- [x] engine-local 已換新版；舊版 `engine-local/strata-0.1.75-fork.exe`、`q4lite/strata-q4-lite-0.1.75-fork.exe`。
-- [x] 檢查：py-serve 2755、docs、app-gate、host-typecheck／build、snapshot 80（要 26 分，超過 check 的 15 分上限）、cmake-cpu 172 過；py-tests 分段全跑完只有 1 個語系失敗（`test_update_bat_stub` 等英文 cmd 訊息）。
-- [x] 既有失敗全修：host 開機的 PowerShell 偵測改並行（偵測 3.3→1.5 s，開機 6.3→約 4 s），host 測試等開機改 60 s（host-test 30 分逾時 → 1 分 45 秒、2547 過）；quick deck 複製走 `useCopy`；CP950 的中文路徑／UPDATE.bat 測試、g++ 測試吃到 Git 的 `libstdc++-6.dll`（Windows 改靜態連結）、setup 文字測試。
-- [x] HIP（WSL ROCm 7.2.4）主引擎＋q4-lite 編過；SYCL（icpx 2026.2）修兩個上游編譯錯誤後 94 個目標編過。Metal 要 Mac，這台不能編。本機跑完整檢查用 `python tools/check --timeout-scale 3`（snapshot 26 分、py-tests 超過 60 分）。
+- [x] 7 檔衝突：fork 的雙卡 `--expert-gpu`、`--df2` 與上游 `STRATA_DFLASH2_FLAGS`／`draft_fallback` 並存；設定登記表重產（1693 項）；Qwen4 自訂檔案類型留 `.strata` 優先。
+- [x] 實測（雙卡交替）：q4-lite DFlash2 新 72.4／舊 72.6、67.3 tok/s；Qwen3.8 主引擎新 39.4／舊 40.3 tok/s，皆雜訊內；舊版自己跑兩次輸出也不同（既有）。engine-local 已換新版，舊版 `*-0.1.75.2-fork.exe`。
+- [x] 測試加速：`tools/check` 用 pytest-xdist 多程序（`--py-workers`，預設 = `--jobs`），py-tests 54→12 分、py-serve 25→5、py-tools 12.5→3、snapshot 21→12。conftest 每檔還原設定檔、每測試還原 setup 的 `OLD_GPUS`／`GPU_PICK`／`_OWN_FIRST`／`SHAPE_ENGINE`（多程序下測試順序改變才露出的外洩）。
+- [x] 上游在 Windows 就失敗的 2 個：停止伺服器判斷連接埠釋放改用綁定（Windows 拒絕連線要 2 s，原本 1 s 逾時永遠判成佔用、白等 12 s 後誤報失敗）；下載逾時測試先暖機 opener。
+- [x] 檢查：py-tests 6091、py-serve 2760、py-tools 2565、snapshot 80、cmake-cpu 173、host-test 2594、docs、app-gate、host-typecheck／build 過。HIP／SYCL／Metal 這次沒編。
+
+# 上游 main 合併（引擎 0.1.76 預備版，12/08，已併 main）
+
+- [x] 兩套 DFlash2 並存：fork `--df2`（`Q4Df2`）、上游 Blackwell `--dflash2`；上游 BW 版只有 52.6、`STRATA_NV_Q4=1` 有損不採用。既有失敗全修（host 偵測並行、CP950、g++ 靜態連結）；HIP、SYCL 編過。本機完整檢查 `python tools/check`（Node 24 放 PATH 前）。
 
 # 12/07：200K 速度、測試修復、Kaggle T4×2 Qwen4
 

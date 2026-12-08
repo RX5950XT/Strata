@@ -319,8 +319,10 @@ def step_pytest(name, targets, extra=(), need_node=False, cwd=None):
                 return r
         junit = ctx.scratch.path(name + ".xml")
         log = ctx.scratch.path(name + ".log")
+        # pytest-xdist, when it is installed: the test files run in ctx.py_workers processes (one file stays in one process: --dist loadfile)
+        workers = ["-n", str(ctx.py_workers), "--dist", "loadfile"] if ctx.py_workers > 1 and have_module("xdist") else []
         cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "junit_family=xunit2",
-               "--junitxml=" + junit, "--maxfail=1000000", "--durations=25", "--durations-min=2", *extra, *paths]
+               "--junitxml=" + junit, "--maxfail=1000000", "--durations=25", "--durations-min=2", *workers, *extra, *paths]
         rc, secs = run_cmd(cmd, cwd or ROOT, ctx.scratch.env(), ctx.timeout(name), log)
         r.seconds = secs
         ok = parse_junit(junit, r)
@@ -463,8 +465,8 @@ STEP_FUNCS = {
 
 
 class Ctx:
-    def __init__(self, scratch, scale, jobs, shard=None):
-        self.scratch, self.scale, self.jobs, self.npm_ready, self.shard = scratch, scale, jobs, False, shard
+    def __init__(self, scratch, scale, jobs, shard=None, py_workers=0):
+        self.scratch, self.scale, self.jobs, self.npm_ready, self.shard, self.py_workers = scratch, scale, jobs, False, shard, py_workers
 
     def timeout(self, name):
         return int(TIMEOUTS[name] * self.scale)
@@ -495,6 +497,8 @@ def main(argv=None):
     ap.add_argument("--timeout-scale", type=float, default=1.0, help="multiply every step's timeout")
     ap.add_argument("--shard", help="I/N: run every N-th test file of the Python steps (e.g. 1/4), for a machine with short job limits")
     ap.add_argument("--jobs", type=int, default=max(2, min(16, (os.cpu_count() or 4) // 2)), help="build/test parallelism")
+    ap.add_argument("--py-workers", type=int, default=None,
+                    help="processes for the Python steps when pytest-xdist is installed (default: --jobs; 0 or 1: one process, as before)")
     a = ap.parse_args(argv)
     if a.list:
         for s in STEPS:
@@ -512,7 +516,7 @@ def main(argv=None):
         if not m or not 1 <= int(m.group(1)) <= int(m.group(2)):
             ap.error("--shard wants I/N with 1 <= I <= N, for example 2/4")
         shard = (int(m.group(1)), int(m.group(2)))
-    ctx = Ctx(scratch, a.timeout_scale, a.jobs, shard)
+    ctx = Ctx(scratch, a.timeout_scale, a.jobs, shard, a.jobs if a.py_workers is None else a.py_workers)
     results = []
     print("tools/check: %s, python %s, scratch %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), sys.version.split()[0], scratch.dir), flush=True)
     try:

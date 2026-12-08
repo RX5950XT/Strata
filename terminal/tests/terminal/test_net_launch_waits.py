@@ -37,6 +37,11 @@ class SetupDownloadWaits(unittest.TestCase):
         p = mock.patch.object(netpolicy, "HOSTS", self.memory)
         p.start()
         self.addCleanup(p.stop)
+        # the first request of a process imports the HF-token helper and builds the shared opener (its TLS context): on Windows that is
+        # 0.3-0.7 s inside the measured window, and the 1.3 s of the scaled rule read "within 2 seconds". Done here, before the clock.
+        from strata_control import transfer  # noqa: F401
+        if netpolicy._OPENER is None:
+            netpolicy._OPENER = netpolicy.build_opener()
         t = tempfile.TemporaryDirectory(prefix="strata-netwait-")
         self.addCleanup(t.cleanup)
         self.dir = Path(t.name)

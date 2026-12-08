@@ -611,6 +611,7 @@ STATUS_RPC_TIMEOUT = 10.0   # seconds one status question may take; a busy owner
 VERIFY_BUDGET = 180.0       # seconds an engine that says it is up may take to answer its first token, whatever is left of the load wait (#5177 #5059)
 STOP_KILL_GRACE = 8.0       # seconds past shutdown_timeout the host waits for its server to end before it kills the tree (Host._stop_child)
 STOP_REAP_WAIT = 10.0       # seconds it then waits for the killed tree to be gone
+STOP_SETTLE = 12.0          # seconds a server that ended with a non-zero code is given to let go of its port before the stop is called failed (R3: rc=1, down seconds later)
 MAX_START_WAIT = 1800     # seconds a start may wait for the model: a 250 GB set on a slow disk needs more than 10 minutes (#3949)
 
 
@@ -952,6 +953,17 @@ def plan_restart(name: str, *, allow_source_switch: bool = False,
                         "allow_source_migration": allow_source_migration})
 
 
+def _nothing_listens(address: str, port: int) -> bool:
+    """True when this process can bind `address`:`port` (no SO_REUSEADDR), so nothing holds it; the socket is closed at once."""
+    family = socket.AF_INET6 if ":" in address else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as s:
+            s.bind((address, port))
+    except OSError:
+        return False
+    return True
+
+
 class Host:
     def __init__(self, name: str, shutdown_timeout: float, startup_wait: float = 300,
                  expected_profile_revision: str | None = None,
@@ -1240,8 +1252,42 @@ class Host:
         self._close_owner_pipe()
         if self.ready_path is not None:
             self.ready_path.unlink(missing_ok=True)
+        if code != 0 and self._port_let_go(STOP_SETTLE):
+            # the server ended on its way down with a code (the engine under it was still closing) and the port is free: it is stopped
+            return {"ok": True, "state": "stopped", "exit_code": 0, "server_exit_code": code}
         return {"ok": code == 0, "state": "stopped" if code == 0 else "failed",
                 "exit_code": code, "error": None if code == 0 else "server_stop_failed"}
+
+    def _port_let_go(self, wait: float) -> bool:
+        """True once nothing answers on the server's port (checked for up to `wait` seconds); False while something still listens, or when the port is not known."""
+        try:
+            listen = self.args[self.args.index("--host") + 1]
+            port = int(self.args[self.args.index("--port") + 1])
+            host = "127.0.0.1" if listen in ("0.0.0.0", "::", "") else listen
+        except (ValueError, IndexError, TypeError):
+            return False
+        end = time.monotonic() + wait
+        while True:
+            if WINDOWS:
+                # Windows refuses a connection to a free loopback port only after about 2 s (it retries the SYN), and refuses one to a
+                # listener with a full backlog the same way: a connection cannot tell the two apart there. Binding the server's own
+                # address can: it fails at once while anything listens on it (a connection in TIME_WAIT does not stop it on Windows).
+                if _nothing_listens(listen or "0.0.0.0", port):
+                    return True
+                if time.monotonic() >= end:
+                    return False
+                time.sleep(0.25)
+                continue
+            try:
+                with socket.create_connection((host, port), timeout=1.0):
+                    pass
+            except TimeoutError:                             # something holds the port but does not answer (a full backlog): it is not let go
+                pass
+            except OSError:
+                return True
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.25)
 
     def _close_owner_pipe(self) -> None:
         if self.owner_write_fd is not None:
