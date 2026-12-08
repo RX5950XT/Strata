@@ -4,6 +4,8 @@
 - [x] 兩套 DFlash2 並存：fork 版 `--df2`（`Q4Df2`，tap 成員改名 `ptaps_dev`／`ptap_slot`）、上游 Blackwell 版 `--dflash2`。`build-q4lite.bat` 加 `-DQ4LITE_BW_Q4=ON`（不設環境變數時走原路徑）。
 - [x] 實測（Compact 雙卡，4 題各 128 字）：舊／新一般 64.3／65.7、DFlash2 77.4／78.0 tok/s。上游 BW DFlash2 只有 52.6；`STRATA_NV_Q4=1` FAST 讓我們的 DFlash2 到 97.6 但第 1–3 字就與一般解碼不同（有損），EXACT 也對不上 → 不採用。Qwen3.8 主引擎新舊交替各 4 次在雜訊內，啟動紀錄（去數字）相同。
 - [x] engine-local 已換新版；舊版 `engine-local/strata-0.1.75-fork.exe`、`q4lite/strata-q4-lite-0.1.75-fork.exe`。
+- [x] 檢查：py-serve 2755、docs、app-gate、host-typecheck／build、snapshot 80（要 26 分，超過 check 的 15 分上限）、cmake-cpu 172 過；py-tests 分段全跑完只有 1 個語系失敗（`test_update_bat_stub` 等英文 cmd 訊息）。
+- [ ] 既有（合併前 main 也一樣）：host `NativeQuickDeck.tsx` 的 "Copy API URL" 沒進英文 catalog（locale-gaps）、chat-heartbeat 多檔一起跑時 host 連不上；整組 host-test 超過 30 分上限。上游 `direct_file_ansi_path_win_test` 在 CP950 失敗（檔案與上游相同）；py-tools 10 個 sd.cpp／g++ 比對＋1 個 setup 文字（合併前就有）。HIP／SYCL／Metal 沒編。
 
 # 12/07：200K 速度、測試修復、Kaggle T4×2 Qwen4
 
