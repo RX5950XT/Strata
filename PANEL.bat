@@ -47,6 +47,7 @@ powershell -NoProfile -Command ^
   "$env:STRATA_NATIVE_REPO = '%ROOT%';" ^
   "if (Test-Path '%ROOT%\.venv\Scripts\python.exe') { $env:STRATA_PYTHON = '%ROOT%\.venv\Scripts\python.exe' };" ^
   "$env:STRATA_PORT = '%STRATA_PORT%';" ^
+  "$env:STRATA_UI_MODE = 'browser';" ^
   "Start-Process -FilePath '%NODE_EXE%' -ArgumentList @('server/index.mjs','--dist','dist') -WorkingDirectory '%ROOT%\app\host' -WindowStyle Hidden;" ^
   "for ($i=0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; try { $null = Invoke-WebRequest -UseBasicParsing -Uri '%URL%/api/health' -TimeoutSec 2; Start-Process '%OPEN_URL%'; exit 0 } catch {} };" ^
   "Start-Process '%OPEN_URL%'"
