@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 
+namespace strata::spec { class SuffixDrafter; }
+
 namespace strata::q4lite {
 
 class Q4Df2;
@@ -75,6 +77,7 @@ public:
     bool load_screen(const Q4File& target, std::string& err);   // draft over the 65536 token ids of the target file's Section 2 screen head (S4_K)
     bool set_tail(int T, std::string& err);   // --mtp-tail T (0..8, 0 = off): windows wider than T refresh only the last T kept rows in the drafter (one pass of T rows)
     void set_head_rows(int n);          // draft over the first n token ids only (0 = all): cheaper lm_head, the target still verifies every token
+    void set_need_conf(bool on);        // when false (default unless --mtp-conf > 0), skip top1_prob softmax so lossless bit-plane lm_head can run!
 
     uint64_t bytes() const;             // device bytes held (weights, experts, scratch, KV)
     std::string report() const;
@@ -152,6 +155,10 @@ private:
     int df2_seen_[17] = {};   // rounds seen per window size (the first one, which may capture the window's graph, is not measured)
     LookupCfg lk_;
     std::unique_ptr<HostDrafter> hd_;
+    std::unique_ptr<strata::spec::SuffixDrafter> halo_pld_;   // STRATA_HALO_Q4: 0-ms Zen 5 PLD suffix graft (N <= 16)
 };
+
+// the Q4_G64 draft-head GEMV (Q8_1 activations) against the float-activation kernel and a host reference; random weights, no file (--mtp-q4-selftest)
+bool mtp_q4_selftest(int device, std::string& report);
 
 }  // namespace strata::q4lite

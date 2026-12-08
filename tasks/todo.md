@@ -1,7 +1,14 @@
+# 上游 main 合併（引擎 0.1.76 預備版，12/08，分支 `merge/upstream-0.1.76`）
+
+- [x] 285 個上游 commit、18 檔衝突：fork 較快的留（router S6 在 CUDA 預設開、HC 融合只到 3 列、小批次分組 tn=8、MTP TF32、雙卡 peer、CPU 專家）；上游新功能並存（Strix Halo、RDNA23、NV/Blackwell 選用路徑、GSQ-RCO）。T4 的 GDN 修正上游做法相同，改用上游版（`STRATA_GDN_KKT_SWZ` 移除）。
+- [x] 兩套 DFlash2 並存：fork 版 `--df2`（`Q4Df2`，tap 成員改名 `ptaps_dev`／`ptap_slot`）、上游 Blackwell 版 `--dflash2`。`build-q4lite.bat` 加 `-DQ4LITE_BW_Q4=ON`（不設環境變數時走原路徑）。
+- [x] 實測（Compact 雙卡，4 題各 128 字）：舊／新一般 64.3／65.7、DFlash2 77.4／78.0 tok/s。上游 BW DFlash2 只有 52.6；`STRATA_NV_Q4=1` FAST 讓我們的 DFlash2 到 97.6 但第 1–3 字就與一般解碼不同（有損），EXACT 也對不上 → 不採用。Qwen3.8 主引擎新舊交替各 4 次在雜訊內，啟動紀錄（去數字）相同。
+- [x] engine-local 已換新版；舊版 `engine-local/strata-0.1.75-fork.exe`、`q4lite/strata-q4-lite-0.1.75-fork.exe`。
+
 # 12/07：200K 速度、測試修復、Kaggle T4×2 Qwen4
 
 - [x] Compact 單卡 200K＋看圖放顯示卡：專家 10,240 個全在卡上，讀 prompt 1,645 tok/s，解碼 70.5／DFlash2 85.6 tok/s（docs/DUAL-GPU.md）。面板跑 Balanced 200K 新引擎。
-- [x] T4（sm_75）每 block 共享記憶體只有 64 KiB：`gdn_chunk_kkt_kernel` 改 template，卡不夠時自動用 swizzled 無 padding 版（`STRATA_GDN_KKT_SWZ` 可強制，A/B 輸出相同）。HIP 編過。
+- [x] T4（sm_75）GDN kkt 64 KiB 修正（12/08 起改用上游 #8467 同做法）。
 - [x] 測試修好：conftest 關 Windows 錯誤視窗（假引擎 `MZ-not-a-real-engine` 跳「不支援的 16 位元應用程式」卡住 py-tests 30 分）；`terminal/tools/sparse_file.py` 讓幾十 GB 假模型檔不真寫硬碟；snapshot 跟模擬機器走；`mtp_fetch` 看門狗跟著下載結束（之前 5 分鐘後 `os._exit(6)` 砍掉 py-tools）；登記表 24 個空 status 補上；host 測試補英文 locale。
 - [x] 檢查（Windows、低優先權）：snapshot 80、py-serve、docs、cmake-cpu、host-typecheck／build 過；py-tests 5920 過，7 個只在 PowerShell（`NO_COLOR=1`、WSL bash 在 PATH 前）失敗，Git Bash 全過；py-tools 2446 過（2 個同屬環境）；host-test 2545 過，偶發 1 個（負載高，單跑過）。
 - [x] Node 24 可攜版 `C:\Users\rx595\.local\node24`（host 檢查要 ≥24.12），跑 host 檢查時放 PATH 前面。q4lite 編譯：PowerShell `cmd /c "call ...Community\VC\Auxiliary\Build\vcvars64.bat & ninja -j1 strata-q4-lite"`。

@@ -52,6 +52,7 @@
 //     comparisons and that is the right trade here: n = 512, every comparison is independent, and the old
 //     version was O(k*n) with a serial `exp` inside.
 #include "strata/kernels/router_top10.hpp"
+#include "strata/core/nv8211.hpp"
 
 #include <cuda_runtime.h>
 
@@ -371,6 +372,9 @@ __global__ void router_top10_fast_kernel(const float* __restrict__ logits, int n
     } else {   // router_top10_kernel's tail exactly: unwritten ranks keep what the buffer held and are renormalised too
         if (lane < nsel) { ids[(size_t) t * k + lane] = my_id; weights[(size_t) t * k + lane] = my_w; }
         __threadfence();
+#if !defined(__HIPCC__)
+        __syncwarp();
+#endif
         if (lane == 0) {
             double s = 0.0;
             for (int i = 0; i < k; ++i) s += (double) weights[(size_t) t * k + i];
