@@ -8,7 +8,7 @@ const locales = new URL('../src/locales/', import.meta.url);
 const lib = new URL('../src/lib/', import.meta.url);
 const files = readdirSync(locales);
 const families = [...new Set(files.map(f => /^(.+)-en\.json$/.exec(f)?.[1]).filter(Boolean))];
-const langs = ['zh', 'ja', 'de', 'fr', 'es', 'ru', 'pt', 'ko', 'he'];
+const langs = ['zh', 'zh-TW', 'ja', 'de', 'fr', 'es', 'ru', 'pt', 'ko', 'he'];
 
 test('every catalog family is loaded by every language catalog, and its English file by i18n.ts', () => {
   assert.ok(families.length >= 15, `families found: ${families.join(', ')}`);
@@ -28,4 +28,16 @@ test('the merged order in every catalog is the same list of families', () => {
   const reference = spread(readFileSync(new URL('catalog-de.ts', lib), 'utf8'));
   assert.ok(reference.length >= 15 && reference.includes('guic'));
   for (const lang of langs) assert.deepEqual(spread(readFileSync(new URL(`catalog-${lang}.ts`, lib), 'utf8')), reference, `catalog-${lang}.ts merges the same families in the same order`);
+});
+
+test('fork: Traditional Chinese (zh-TW) is offered and reads in Traditional characters', async () => {
+  const { build } = await import('esbuild');
+  const compiled = await build({ stdin: { contents: "export * from './src/lib/i18n';", resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', platform: 'node', loader: { '.json': 'json' } });
+  const i18n = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+  assert.ok(i18n.validLanguage('zh-TW'));
+  await i18n.setTranslationLanguage('zh-TW');
+  assert.equal(i18n.localeTag(), 'zh-TW');
+  assert.equal(i18n.tr('Load model'), '載入模型');
+  assert.equal(i18n.tr('Graphics cards'), '顯示卡');
+  await i18n.setTranslationLanguage('en');
 });

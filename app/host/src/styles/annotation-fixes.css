@@ -912,3 +912,7 @@ html[data-motion='reduced'] .task-tree-row[data-leaving] { opacity: 0; }
   .native-quick__row { grid-template-columns: 1fr; gap: 10px; }
   .native-quick__actions { justify-content: flex-end; }
 }
+/* Fork: the read-only settings of a model with its own run config (NativeModels PresetSummary). */
+.native-preset { display:flex; flex-direction:column; gap:16px; }
+.native-preset__value { display:block; font-size:14px; font-weight:600; padding:10px 0 2px; }
+.native-preset__cards .native-preset__value { padding:4px 0 0; font-weight:500; }

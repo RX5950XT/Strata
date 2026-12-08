@@ -1,3 +1,10 @@
+# 12/08：面板跟著 configs 走＋繁體中文（未 commit）
+
+- [x] configs 只留 Balanced（預設）、SC117 IQ3_XXS、Inkling SQ-15，皆 200K＋看圖；Compact、SQ-10、SQ-20 模型檔已刪。
+- [x] 自訂設定檔（`custom: true`）在模型頁唯讀顯示上下文／投機解碼／看圖／顯示卡分工（host `presetOf`），載入只送 `{model}`，不再改寫設定檔；調優按鈕隱藏。
+- [x] 新增 `zh-TW` 語系（`*-zh-TW.json` 由 OpenCC s2twp 從簡體轉出，再改「自訂」「這台」與「」引號）；瀏覽器 zh-TW／HK 首次開啟自動選繁體。host 測試 2595 過、docs、app-gate 過。
+- [ ] Qwen4 影片輸入：引擎與 server 都只收單張圖，待使用者決定要不要做。
+
 # 上游 0.2.29 合併（Control 0.1.77，12/08，分支 `merge/upstream-0.2.29`）
 
 - [x] 7 檔衝突：fork 的雙卡 `--expert-gpu`、`--df2` 與上游 `STRATA_DFLASH2_FLAGS`／`draft_fallback` 並存；設定登記表重產（1693 項）；Qwen4 自訂檔案類型留 `.strata` 優先。

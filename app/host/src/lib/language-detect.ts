@@ -7,6 +7,7 @@ import { LANGUAGES, type Language } from './i18n';
 export function detectLanguage(tags: readonly string[] | null | undefined): Language | null {
   for (const raw of tags ?? []) {
     const base = String(raw).toLowerCase().split(/[-_]/)[0];
+    if (base === 'zh' && /^zh[-_](tw|hk|mo|hant)/i.test(String(raw))) return 'zh-TW';   // fork: Taiwan, Hong Kong, Macau and Traditional script read Traditional Chinese
     const found = LANGUAGES.find(l => l.value === base);
     if (found) return found.value;
   }
