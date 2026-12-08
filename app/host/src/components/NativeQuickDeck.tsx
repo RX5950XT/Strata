@@ -3,6 +3,7 @@ import { tr } from '../lib/i18n';
 import { sizeGb } from '../lib/format';
 import { nativeAction, type NativeJob, type NativeState } from '../lib/native';
 import { go } from '../lib/store';
+import { useCopy } from '../lib/use-copy';
 import { Btn, ErrorNotice, Icon } from './ui';
 
 type InstalledModel = NonNullable<NativeState['installed']>['models'][number];
@@ -33,7 +34,7 @@ export function NativeQuickDeck({
 }) {
   const [acting, setActing] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopy();
 
   const readyModels = (native?.installed?.models ?? []).filter(m => !m.retired && m.ready);
   if (!readyModels.length) return null;
@@ -86,16 +87,6 @@ export function NativeQuickDeck({
     }
   }
 
-  async function copyApiUrl() {
-    try {
-      await navigator.clipboard.writeText(apiUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setError(`API URL: ${apiUrl}`);
-    }
-  }
-
   return (
     <section className="st-card native-quick" aria-label={tr('On this computer')}>
       <div className="native-quick__head">
@@ -104,8 +95,9 @@ export function NativeQuickDeck({
           <button
             type="button"
             className="native-quick__api"
-            title={tr('Copy API URL')}
-            onClick={() => void copyApiUrl()}
+            title={tr('Copy API base URL')}
+            data-copied={copied || undefined}
+            onClick={() => void copy(apiUrl, 'API base URL')}
           >
             <Icon name={copied ? 'check' : 'copy'} size={13} />
             <code>{apiUrl}</code>
