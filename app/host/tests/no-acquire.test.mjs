@@ -73,7 +73,7 @@ async function runHost({ env, calls }) {
   };
   try {
     let up = false;
-    for (let i = 0; i < 100 && !up; i++) { try { up = (await call('/api/health')).status === 200; } catch { await delay(100); } }
+    for (const end = Date.now() + 60_000; !up && Date.now() < end;) { try { up = (await call('/api/health')).status === 200; } catch { await delay(100); } }
     assert.ok(up, 'host started');
     const results = await calls(call);
     await delay(300);
@@ -93,7 +93,7 @@ const probes = async call => ({
   control: await call('/api/control/status'),
 });
 
-test('the packaged host serves, and every download/install route is refused without one attempt', { timeout: 60000 }, async () => {
+test('the packaged host serves, and every download/install route is refused without one attempt', { timeout: 120000 }, async () => {
   const { results, attempts } = await runHost({ env: { STRATA_PACKAGED: '1', STRATA_NO_ACQUIRE: '1' }, calls: probes });
   assert.equal(results.health.status, 200);
   assert.equal(results.binary.status, 404);
@@ -103,7 +103,7 @@ test('the packaged host serves, and every download/install route is refused with
   assert.deepEqual(attempts, [], 'nothing tried to reach the internet or run an installer');
 });
 
-test('the spy is live: without the switch the same routes DO attempt to download (and are blocked)', { timeout: 60000 }, async () => {
+test('the spy is live: without the switch the same routes DO attempt to download (and are blocked)', { timeout: 120000 }, async () => {
   const { attempts } = await runHost({ env: { STRATA_PACKAGED: '', STRATA_NO_ACQUIRE: '' }, calls: async call => { await call('/api/serving/tunnel', 'POST', { action: 'prepare' }); } });
   assert.ok(attempts.some(a => a.kind === 'fetch' && /api\.github\.com\/repos\/cloudflare\/cloudflared/.test(a.detail)), JSON.stringify(attempts));
   assert.ok(!attempts.some(a => /ggml-org\/llama\.cpp/.test(a.detail ?? '')), 'nothing asks for a llama.cpp build');

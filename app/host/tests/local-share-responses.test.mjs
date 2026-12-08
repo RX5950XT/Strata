@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findFreePort } from '../server/ports.mjs';
 
-test('the LAN share routes Responses POSTs through the host API and its key check', { timeout: 30000 }, async t => {
+test('the LAN share routes Responses POSTs through the host API and its key check', { timeout: 90000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), 'strata-share-responses-'));
   const port = await findFreePort(0);
   const host = fork('server/index.mjs', [], {
@@ -29,7 +29,7 @@ test('the LAN share routes Responses POSTs through the host API and its key chec
     await rm(home, { recursive: true, force: true, maxRetries: 3 });
   });
   const [ready] = await Promise.race([
-    once(host, 'message', { signal: AbortSignal.timeout(15000) }),
+    once(host, 'message', { signal: AbortSignal.timeout(60000) }),
     exited.then(([code]) => { throw new Error(`Host exited during startup (${code})`); }),
   ]);
   assert.equal(ready.type, 'strata-ready');

@@ -126,7 +126,7 @@ async function setup(t, beatMs) {
     await worker.close(); cleanup(home);
   });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
+  for (const end = Date.now() + 60_000; Date.now() < end;) {   // a wait for the host, not a deadline: under the whole suite a start takes more than 10 s
     try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* not up yet */ }
     if (child.exitCode !== null) throw new Error(`the host exited: ${log.slice(-500)}`);
     await sleep(100);

@@ -47,7 +47,7 @@ async function startHost(extraEnv = {}, spawnOptions = {}) {
     env: { ...process.env, STRATA_HOME: home, STRATA_MODELS_DIR: join(home, 'models'), STRATA_PORT: String(port), STRATA_SHARE_PORT: String(await freePort()), STRATA_TUNNEL_PORT: String(await freePort()), STRATA_REAL_ENGINE: '1', ...extraEnv },
   });
   let up = false;
-  for (let i = 0; i < 120 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await delay(100); } }
+  for (const end = Date.now() + 60_000; !up && Date.now() < end;) { try { up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await delay(100); } }
   assert.ok(up, 'host started');
   return { host, port, home, done: () => rm(home, { recursive: true, force: true }) };
 }
@@ -78,7 +78,7 @@ test('Started by the shell (STRATA_EXIT_WITH_PARENT=1), the host leaves when its
   const hostPid = await new Promise(r => shell.stdout.once('data', c => r(Number(String(c).trim()))));
   t.after(() => { try { process.kill(hostPid, 'SIGKILL'); } catch { /* gone */ } shell.kill('SIGKILL'); });
   let up = false;
-  for (let i = 0; i < 120 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await delay(100); } }
+  for (const end = Date.now() + 60_000; !up && Date.now() < end;) { try { up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await delay(100); } }
   assert.ok(up, 'host started');
   assert.ok(alive(hostPid));
   shell.kill('SIGKILL');                         // TerminateProcess on Windows: nothing is announced

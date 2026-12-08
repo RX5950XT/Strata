@@ -395,7 +395,7 @@ test('P1.4: real Harness executes strata-memory & workspace_search MCP tools end
   assert.match(searchCards.at(-1)?.result ?? '', /kv_engine\.mjs/);
 });
 
-test('P1.5: host HTTP API routes (/api/memory, /api/workspace-search, and internal auth guard)', { timeout: 60_000 }, async t => {
+test('P1.5: host HTTP API routes (/api/memory, /api/workspace-search, and internal auth guard)', { timeout: 120_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'strata-host-p1-'));
   const ws = join(home, 'workspace');
   const outside = mkdtempSync(join(tmpdir(), 'strata-outside-'));
@@ -442,7 +442,7 @@ test('P1.5: host HTTP API routes (/api/memory, /api/workspace-search, and intern
   });
 
   let ready = false;
-  for (let i = 0; i < 120 && !ready; i++) {
+  for (const end = Date.now() + 60_000; !ready && Date.now() < end;) {
     try { ready = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   assert.ok(ready, 'host started on ephemeral port');
