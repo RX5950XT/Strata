@@ -8,6 +8,21 @@ import pytest as _pytest
 
 
 @_pytest.fixture(autouse=True)
+def _no_qwen4_route_card():
+    """The Qwen4 route default (qwen4_family.main_route_default) reads this PC's card when a caller names none: on a 16 GB NVIDIA card a Compact or
+    Balanced tier "does not fit" and moves to the main `strata` engine, so serve/ and tools/ tests that pin strata-q4-lite failed on a PC with a GPU
+    (they pass on GitHub's runners, which have none). tests/terminal/conftest.py does the same; a test about the route names its card (vram_gib=, or its own patch)."""
+    try:
+        from strata_control import qwen4_family
+    except ImportError:
+        yield
+        return
+    from unittest import mock
+    with mock.patch.object(qwen4_family, "route_vram_gib", return_value=None):
+        yield
+
+
+@_pytest.fixture(autouse=True)
 def _fresh_host_memory():
     """The network rule remembers, per process, a host that did not answer (strata_control/netpolicy.py HOSTS). A test run is one process: each
     test starts with an empty memory, so one test's dead fake server does not make the next test's request "fail a moment ago"."""
