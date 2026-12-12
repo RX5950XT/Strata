@@ -4,6 +4,8 @@
 - [x] 上游新加速全部在 `STRATA_Q4_ARCH=1` 後面，預設與 0.2.29 一樣；實測（Balanced-abliterated 200K、雙卡、DFlash2）新舊在雜訊內，貪婪 96 字只有 1 題最後 1 字不同（捨入）。
 - [x] 檢查：cmake-cpu 177、py-tests 6210、host-test 2642、snapshot 80、docs、app-gate、typecheck／build 過；py-serve 11、py-tools 8 失敗＝上游原版在本機也失敗（測試讀真顯卡 16 GB，Compact／Balanced 判成走主引擎），`STRATA_QWEN4_ON_MAIN=0` 時全過。HIP／SYCL／Metal 沒編。
 - [x] engine-local 已換 q4-lite 0.1.79，舊版 `strata-q4-lite-0.1.78-fork.exe`。
+- [x] 修好 19 個測試（`terminal/conftest.py` 不讀真顯卡）與 `STRATA_Q4_PACK_S8` 下 `--df2` 驗證 4 字以上算錯（fork 寬窗 HC 用 `.p` 判 inject，改 `has_data`）。修後 ARCH／EXACT／PACK_S8 與全關 df2 都與一般解碼一致，PACK_S8 一般解碼逐字相同；單題 64 字 df2：全關 87、PACK_S8 133 tok/s（各 1 次，雜訊大，未當預設）。
+- [ ] 測速別在使用者玩遊戲時跑：引擎吃滿 5060 Ti 顯存＋鎖約 20 GB RAM，12/13 遊戲因此被關。
 - [ ] `.strata` v3 更新只認官方檔名，abliterated 版不會被提示；改用 v3 會失去去拒答權重。
 
 # 12/08：面板跟著 configs 走＋繁體中文（未 commit）
