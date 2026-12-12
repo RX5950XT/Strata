@@ -1182,9 +1182,9 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
         } else if (!no_fuse && !use_win_tc && hw.down.qp && hw.up.qp && (!has_data(hw.inject) || hw.inject.qp) && gpu::hc_fused_ok(c.hc, D, c.hc_rank, HD, N) && (N <= hc_fuse_max || I.spec_verify)) {   // fork: fused only up to STRATA_Q4_HC_FUSE_MAX rows (default 3, faster here); spec_verify: STRATA_RDNA23 MTP windows
             gpu::hc_read_fused(I.h, hw.norm, hw.down.qp, hw.down.ep, hw.up.qp, hw.up.ep, has_data(hw.inject) ? hw.inject.qp : nullptr, has_data(hw.inject) ? hw.inject.ep : nullptr, c.hc, D, c.hc_rank, c.eps, N, I.hn,
                                I.rot, I.t, I.raw, I.x, st);
-        } else if (!no_fuse && hw.down.qp && (!hw.inject.p || hw.inject.qp) && gpu::hc_fused_ok(c.hc, D, c.hc_rank, HD, N) && I.win_mode) {
-            // Wide verify windows: fused norm_rot + split2(down, inject) avoids the tiny 2-block inject GEMV, while unfused up-proj uses k_s8_nt (faster than k_hc_up_mix_n)
-            gpu::hc_down_fused(I.h, hw.norm, hw.down.qp, hw.down.ep, hw.inject.p ? hw.inject.qp : nullptr, hw.inject.p ? hw.inject.ep : nullptr, c.hc, D, c.hc_rank, c.eps, N, I.hn, I.rot, I.t, I.raw, st);
+        } else if (!no_fuse && hw.down.qp && (!has_data(hw.inject) || hw.inject.qp) && gpu::hc_fused_ok(c.hc, D, c.hc_rank, HD, N) && I.win_mode) {
+            // Wide verify windows (has_data: an in-place packed inject has no .p, STRATA_Q4_PACK_S8): fused norm_rot + split2(down, inject) avoids the tiny 2-block inject GEMV, while unfused up-proj uses k_s8_nt (faster than k_hc_up_mix_n)
+            gpu::hc_down_fused(I.h, hw.norm, hw.down.qp, hw.down.ep, has_data(hw.inject) ? hw.inject.qp : nullptr, has_data(hw.inject) ? hw.inject.ep : nullptr, c.hc, D, c.hc_rank, c.eps, N, I.hn, I.rot, I.t, I.raw, st);
             gpu::hc_down_act(I.t, N, c.hc_rank, c.hc, st);
             L::fwht128(I.t, I.trot, N, c.hc_rank, st);
             gemv_dense(hw.up, I.trot, N, I.u, HD, st);
