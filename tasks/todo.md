@@ -3,7 +3,8 @@
 - [x] 衝突約 30 處：Inkling 整個留 fork 版；q4_engine／q4_moe 保留雙卡 peer、`--df2` 的 `f_tap`、win NT／GRP、S1.5 表 `+512`，接上游 `lut_mode()` 樣板、`run_win_layer`、SpecMoEOff++、BF16 HC、sublayer mega；`q4_mtp.cu` 改 `mtp_->`。設定登記表重產 1791 項（fork Inkling 不讀上游 Inkling 名稱）。
 - [x] 上游新加速全部在 `STRATA_Q4_ARCH=1` 後面，預設與 0.2.29 一樣；實測（Balanced-abliterated 200K、雙卡、DFlash2）新舊在雜訊內，貪婪 96 字只有 1 題最後 1 字不同（捨入）。
 - [x] 檢查：cmake-cpu 177、py-tests 6210、host-test 2642、snapshot 80、docs、app-gate、typecheck／build 過；py-serve 11、py-tools 8 失敗＝上游原版在本機也失敗（測試讀真顯卡 16 GB，Compact／Balanced 判成走主引擎），`STRATA_QWEN4_ON_MAIN=0` 時全過。HIP／SYCL／Metal 沒編。
-- [ ] engine-local 還是舊 q4-lite（新版在 `build-q4lite/`）。`.strata` v3 更新只認官方檔名，abliterated 版不會被提示；改用 v3 會失去去拒答權重。
+- [x] engine-local 已換 q4-lite 0.1.79，舊版 `strata-q4-lite-0.1.78-fork.exe`。
+- [ ] `.strata` v3 更新只認官方檔名，abliterated 版不會被提示；改用 v3 會失去去拒答權重。
 
 # 12/08：面板跟著 configs 走＋繁體中文（未 commit）
 
