@@ -1,9 +1,16 @@
+# Qwen4 Balanced 最快設定（12/14 完成；雙卡 5060 Ti + 3060 Ti、Balanced-abliterated 200K、int8、`--df2`）
+
+- [x] 面板設定加 `STRATA_Q4_ARCH_EXACT=1`（只開第二層、保真版：MOE_UNIFIED／SCRATCH_ALIAS／PLE_BATCH，HC_BF16 關）：卡上專家 5404→5595；經伺服器 temp 0.7、5 題×3 輪 63.9→67.7 tok/s（+6%），30 個回答都正常。
+- [x] 長上下文（開 ARCH_EXACT，最好一輪）：64K 讀 1,352／解碼 58.7／df2 74.6；128K 1,357／61.7／63.9；200K 1,144／55.2／56.7 tok/s。128K 對照：解碼持平，讀 prompt 慢約 5%。詳見 `docs/DUAL-GPU.md`。
+- [x] 不採用：ARCH 快速模式 77、ARCH+ARCH_EXACT 74（DYN_DRAFT_K 讓 df2 變慢）、上游 `--dflash2` 61、MTP 舊 64／新 1207 版 55（每輪 1.7 字），對照原設定 88–100；k8v4、`--qsa-lsa` 單獨測沒變快且失真；MONOMOE／GDN_FUSE／PACK_S8／NV_Q4／D_HC 都在 ±10% 雜訊內。
+- 規則：預設不犧牲品質；失真選項要明顯快很多才拿出來跟使用者討論。新 MTP 檔 `models/qwen4-sc117-strata/Qwen4-35B-A3B-MTP-1207.strata` 留著沒用。
+
 # 上游 0.2.30 合併（Control／q4-lite 0.1.79，12/13，分支 `merge/upstream-0.2.30`）
 
 - [x] 衝突約 30 處：Inkling 整個留 fork 版；q4_engine／q4_moe 保留雙卡 peer、`--df2` 的 `f_tap`、win NT／GRP、S1.5 表 `+512`，接上游 `lut_mode()` 樣板、`run_win_layer`、SpecMoEOff++、BF16 HC、sublayer mega；`q4_mtp.cu` 改 `mtp_->`。設定登記表重產 1791 項（fork Inkling 不讀上游 Inkling 名稱）。
 - [x] 上游新加速全部在 `STRATA_Q4_ARCH=1` 後面，預設與 0.2.29 一樣；實測（Balanced-abliterated 200K、雙卡、DFlash2）新舊在雜訊內，貪婪 96 字只有 1 題最後 1 字不同（捨入）。
 - [x] 檢查：cmake-cpu 177、py-tests 6210、host-test 2642、snapshot 80、docs、app-gate、typecheck／build 過；py-serve 11、py-tools 8 失敗＝上游原版在本機也失敗（測試讀真顯卡 16 GB，Compact／Balanced 判成走主引擎），`STRATA_QWEN4_ON_MAIN=0` 時全過。HIP／SYCL／Metal 沒編。
-- [x] engine-local 已換 q4-lite 0.1.79，舊版 `strata-q4-lite-0.1.78-fork.exe`。
+- [x] engine-local 已換 q4-lite 0.1.79（舊版備份 12/14 已刪）。
 - [x] 修好 19 個測試（`terminal/conftest.py` 不讀真顯卡）與 `STRATA_Q4_PACK_S8` 下 `--df2` 驗證 4 字以上算錯（fork 寬窗 HC 用 `.p` 判 inject，改 `has_data`）。修後 ARCH／EXACT／PACK_S8 與全關 df2 都與一般解碼一致，PACK_S8 一般解碼逐字相同；單題 64 字 df2：全關 87、PACK_S8 133 tok/s（各 1 次，雜訊大，未當預設）。
 - [ ] 測速別在使用者玩遊戲時跑：引擎吃滿 5060 Ti 顯存＋鎖約 20 GB RAM，12/13 遊戲因此被關。
 - [ ] `.strata` v3 更新只認官方檔名，abliterated 版不會被提示；改用 v3 會失去去拒答權重。
@@ -18,7 +25,7 @@
 # 上游 0.2.29 合併（Control 0.1.77，12/08，分支 `merge/upstream-0.2.29`）
 
 - [x] 7 檔衝突：fork 的雙卡 `--expert-gpu`、`--df2` 與上游 `STRATA_DFLASH2_FLAGS`／`draft_fallback` 並存；設定登記表重產（1693 項）；Qwen4 自訂檔案類型留 `.strata` 優先。
-- [x] 實測（雙卡交替）：q4-lite DFlash2 新 72.4／舊 72.6、67.3 tok/s；Qwen3.8 主引擎新 39.4／舊 40.3 tok/s，皆雜訊內；舊版自己跑兩次輸出也不同（既有）。engine-local 已換新版，舊版 `*-0.1.75.2-fork.exe`。
+- [x] 實測（雙卡交替）：q4-lite DFlash2 新 72.4／舊 72.6、67.3 tok/s；Qwen3.8 主引擎新 39.4／舊 40.3 tok/s，皆雜訊內；舊版自己跑兩次輸出也不同（既有）。engine-local 已換新版（舊版備份 12/14 已刪）。
 - [x] 測試加速：`tools/check` 用 pytest-xdist 多程序（`--py-workers`，預設 = `--jobs`），py-tests 54→12 分、py-serve 25→5、py-tools 12.5→3、snapshot 21→12。conftest 每檔還原設定檔、每測試還原 setup 的 `OLD_GPUS`／`GPU_PICK`／`_OWN_FIRST`／`SHAPE_ENGINE`（多程序下測試順序改變才露出的外洩）。
 - [x] 上游在 Windows 就失敗的 2 個：停止伺服器判斷連接埠釋放改用綁定（Windows 拒絕連線要 2 s，原本 1 s 逾時永遠判成佔用、白等 12 s 後誤報失敗）；下載逾時測試先暖機 opener。
 - [x] 檢查：py-tests 6091、py-serve 2760、py-tools 2565、snapshot 80、cmake-cpu 173、host-test 2594、docs、app-gate、host-typecheck／build 過。HIP／SYCL／Metal 這次沒編。
