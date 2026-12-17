@@ -5,7 +5,7 @@
 #endif
 #include <cassert>
 #include <cstdio>
-#include <initializer_list>   // MSVC: the range-for over a braced list below needs it
+#include <initializer_list>
 
 using strata::Sm120Sku;
 using strata::nv8211_rule;

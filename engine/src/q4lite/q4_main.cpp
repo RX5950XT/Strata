@@ -13,6 +13,9 @@
 // Options: --kv fp16|int8|fp8|k8v4|q4_0 (fp16) --max-tokens N (256) --max-ctx N (8192) --device N --top K (256) --capture-dir DIR --version
 //          --cpu-experts N|auto|off (off) --cpu-share auto|F (auto): with experts in RAM, N CPU threads compute that share of them beside the GPU (q4_cpu_experts.hpp)
 #include "strata/core/q4_arch_switch.hpp"
+#ifdef STRATA_RTX30_CUDA
+#include "strata/core/rtx30_q4.hpp"
+#endif  // STRATA_RTX30_CUDA
 #include "strata/ling32/ling32_json.hpp"
 #include "strata/q4lite/q4_file.hpp"
 
@@ -40,6 +43,8 @@
 #include "strata/core/rdna23_opt.hpp"
 #include "strata/kernels/qsa_select.hpp"
 #include "q4_halo.hpp"
+#include "q4_r9700_draft.hpp"
+#include "q4_r9700_pf.hpp"
 
 #ifdef _WIN32
 #include <io.h>
@@ -380,7 +385,7 @@ int main(int argc, char** argv) {
 #endif
     if (o.version) { std::printf("strata-q4-lite %s\n", Q4LITE_VERSION); return 0; }
 #if defined(STRATA_USE_HIP)
-    if (o.features) { std::printf("features vision=1 mtp=1 loop=1 parallel=1 serve=1 version=%s\n", Q4LITE_VERSION); return 0; }
+    if (o.features) { std::printf("features vision=1 mtp=1 loop=1 parallel=1 serve=1%s version=%s\n", r9700_df2_on(o.device) ? " dflash2=1" : "", Q4LITE_VERSION); return 0; }
 #else
     if (o.features) { std::printf("features vision=1 mtp=1 loop=1 parallel=1 serve=1 dflash2=1 version=%s\n", Q4LITE_VERSION); return 0; }
 #endif
@@ -391,10 +396,12 @@ int main(int argc, char** argv) {
     // 1 = exact form (greedy ids identical to the switch off), 2 = fast form (STRATA_HALO_Q4_EXACT unset).  Every decision below that reads `halo` is the stock one when it is 0.
     const int halo = halo_q4_mode(o.device);
     const bool halo_pack = halo && halo_q4_env_sub("STRATA_HALO_Q4_PACK", false);   // keep the packed S8_K copies (A/B)
+    const int r9700_pf = r9700_pf_mode(o.device);
+    const bool r9700_nopack = r9700_pf != 0 && r9700_pf_env_sub("STRATA_R9700_Q4_PF_NOPACK", true);
 #if defined(STRATA_USE_HIP)
     // halo: every decode step (plain decode too, not only the drafter's windows) on hipGraphs on ONE stream (the two-stream fork / join breaks hipGraph); an explicit setting wins,
     // STRATA_HALO_Q4_GRAPH=0 leaves both alone
-    if (halo && halo_q4_env_sub("STRATA_HALO_Q4_GRAPH", true)) {
+    if ((halo && halo_q4_env_sub("STRATA_HALO_Q4_GRAPH", true)) || (r9700_draft_on(o.device) && r9700_mtp_graph_on(o.device))) {
 #ifdef _WIN32
         if (!std::getenv("STRATA_Q4_GRAPH")) _putenv_s("STRATA_Q4_GRAPH", "1");
         if (!std::getenv("STRATA_Q4_ONE_STREAM")) _putenv_s("STRATA_Q4_ONE_STREAM", "1");
@@ -451,9 +458,14 @@ int main(int argc, char** argv) {
     if (halo == 2 && !o.chunk_set && halo_q4_env_sub("STRATA_HALO_Q4_CHUNK4K", true)) o.max_tokens = 4096;
 #endif
     constexpr int kMaxChunk = 4096;   // native_qsa_rms_norm_rope fails above this (found on GB10 with --max-tokens 33000): prefill goes in chunks of at most 4096 tokens until ATTN fixes it
-    if (o.max_tokens > kMaxChunk) {
-        std::fprintf(stderr, "strata-q4-lite: note: the prefill chunk (--max-tokens / --chunk %d) is clamped to %d tokens (attention kernel limit); longer prompts are fed in several chunks\n", o.max_tokens, kMaxChunk);
-        o.max_tokens = kMaxChunk;
+    const int eff_max_chunk = (r9700_pf != 0 && r9700_pf_env_sub("STRATA_R9700_Q4_PF_UNCLAMP", true)) ? 16384 : kMaxChunk;
+    if (r9700_pf != 0 && !o.chunk_set) {
+        const int pf_ch = r9700_pf_env_sub_int("STRATA_R9700_Q4_PF_CHUNK", 4096);
+        if (pf_ch >= 256) o.max_tokens = std::min(pf_ch, eff_max_chunk);
+    }
+    if (o.max_tokens > eff_max_chunk) {
+        std::fprintf(stderr, "strata-q4-lite: note: the prefill chunk (--max-tokens / --chunk %d) is clamped to %d tokens (attention kernel limit); longer prompts are fed in several chunks\n", o.max_tokens, eff_max_chunk);
+        o.max_tokens = eff_max_chunk;
     }
     for (const std::string& w : o.ignored)
         std::fprintf(stderr, "strata-q4-lite: note: %s is accepted and ignored (that feature is not built into this engine yet)\n", w.c_str());
@@ -743,7 +755,7 @@ int main(int argc, char** argv) {
                     model.experts_host, model.expert_host_bytes / 1073741824.0, how.c_str(), freeb / 1073741824.0);
         std::printf("%s\n%s\n", kv_el.report().c_str(), el_experts.report().c_str());
         const bool allow_host_pack = strata::core::q4_arch_flag("STRATA_Q4_PACK_S8");
-        if (!std::getenv("STRATA_Q4_NO_PACK") && !(halo && !halo_pack) && (allow_host_pack || model.experts_host == 0) && !model.build_packed_s8(eopt.floor_bytes, err)) { std::fprintf(stderr, "pack: %s\n", err.c_str()); return 1; }
+        if (!std::getenv("STRATA_Q4_NO_PACK") && !(halo && !halo_pack) && !r9700_nopack && (allow_host_pack || model.experts_host == 0) && !model.build_packed_s8(eopt.floor_bytes, err)) { std::fprintf(stderr, "pack: %s\n", err.c_str()); return 1; }
         if (!model.build_bw_vhead(eopt.floor_bytes, err)) { std::fprintf(stderr, "bw vhead: %s\n", err.c_str()); return 1; }
         std::printf("%s, packed S8 %s %.2f GiB%s\n", model.report().c_str(), (model.packed_bytes > 0 && !model.head.p) ? "in-place" : "copies", model.packed_bytes / 1073741824.0, model.h_embed ? ", embed_tokens on the host" : "");
     } else {
@@ -759,7 +771,7 @@ int main(int argc, char** argv) {
         std::printf("experts: %d in VRAM (%.2f GiB), %d in pinned host memory (%.2f GiB), ranked by %s; card free before %.2f GiB\n", model.experts_vram, model.expert_vram_bytes / 1073741824.0,
                     model.experts_host, model.expert_host_bytes / 1073741824.0, how.c_str(), freeb / 1073741824.0);
         const bool allow_host_pack = strata::core::q4_arch_flag("STRATA_Q4_PACK_S8");
-        if (!std::getenv("STRATA_Q4_NO_PACK") && !(halo && !halo_pack) && (allow_host_pack || model.experts_host == 0) && !model.build_packed_s8(reserve, err)) { std::fprintf(stderr, "pack: %s\n", err.c_str()); return 1; }
+        if (!std::getenv("STRATA_Q4_NO_PACK") && !(halo && !halo_pack) && !r9700_nopack && (allow_host_pack || model.experts_host == 0) && !model.build_packed_s8(reserve, err)) { std::fprintf(stderr, "pack: %s\n", err.c_str()); return 1; }
         if (!model.build_bw_vhead(reserve, err)) { std::fprintf(stderr, "bw vhead: %s\n", err.c_str()); return 1; }
         std::printf("%s, packed S8 %s %.2f GiB%s\n", model.report().c_str(), (model.packed_bytes > 0 && !model.head.p) ? "in-place" : "copies", model.packed_bytes / 1073741824.0, model.h_embed ? ", embed_tokens on the host" : "");
     }
@@ -787,8 +799,13 @@ int main(int argc, char** argv) {
             const bool rdna_ple_mmap = gpu::rdna23_check_device(o.device).active && !std::getenv("STRATA_RDNA23_NO_PLE_MMAP");
             if (ple.open(o.ple, perr, rio) && (ple.locked() || o.ple_io == "mmap" || rdna_ple_mmap || halo_mmap_ple)) {
                 std::printf("PLE table: %s in RAM (%.1f GiB; RAM budget %.1f GiB, experts pinned %.1f GiB)\n", ple.locked() ? "locked" : "mapped", need / 1073741824.0, cap / 1073741824.0, pinned / 1073741824.0);
+#ifdef STRATA_RTX30_CUDA
+            } else if ((bw::enabled(o.device) || strata::core::rtx30_q4_active(o.device)) && o.ple_io != "ram") {
+                // On Blackwell / RTX 30 containers with RLIMIT_MEMLOCK=0, keep OS page-cached mmap in RAM instead of O_DIRECT SSD reads (-2.7 ms/round!)
+#else  // not STRATA_RTX30_CUDA: the base text
             } else if (bw::enabled(o.device) && o.ple_io != "ram") {
                 // On Blackwell containers with RLIMIT_MEMLOCK=0, keep OS page-cached mmap in RAM instead of O_DIRECT SSD reads (-2.7 ms/round!)
+#endif  // STRATA_RTX30_CUDA
                 ple.close();
                 rio.lock = false;
                 if (ple.open(o.ple, perr, rio)) {
@@ -821,7 +838,7 @@ int main(int argc, char** argv) {
         mtp.profile = eo.profile;
         mtp.set_head_rows(o.mtp_vocab);
         if (o.mtp_tail > 0 && !mtp.set_tail(o.mtp_tail, err)) { std::fprintf(stderr, "MTP tail: %s\n", err.c_str()); return 1; }
-        else if (halo && o.mtp_tail == 0 && halo_q4_env_sub("STRATA_HALO_Q4_MTP_TAIL", true) && !mtp.set_tail(4, err)) { std::fprintf(stderr, "MTP tail: %s\n", err.c_str()); return 1; }
+        else if ((halo && o.mtp_tail == 0 && halo_q4_env_sub("STRATA_HALO_Q4_MTP_TAIL", true)) || (r9700_draft_on(o.device) && o.mtp_tail == 0)) { if (!mtp.set_tail(4, err)) { std::fprintf(stderr, "MTP tail: %s\n", err.c_str()); return 1; } }
         const bool has_screen = f.man().find2("top64k_screen_ids_i32") != nullptr && f.man().find2("dfly_screen_head_s4k") != nullptr;
         const bool no_screen_env = std::getenv("STRATA_Q4_NO_SCREEN") && std::getenv("STRATA_Q4_NO_SCREEN")[0] == '1';
 #if defined(STRATA_USE_HIP)
@@ -853,7 +870,7 @@ int main(int argc, char** argv) {
     Q4Dflash2 df2;
     Q4Dflash2Runner df2_runner;
     bool use_df2 = want_df2;
-    int eff_df2_tree_n = (o.df2_tree_n > 0) ? o.df2_tree_n : (bw::tree16_on(o.device) ? 16 : (o.spec_set ? std::max(2, std::min(16, o.spec)) : 8));
+    int eff_df2_tree_n = (o.df2_tree_n > 0) ? o.df2_tree_n : ((bw::tree16_on(o.device) || r9700_df2_on(o.device)) ? 16 : (o.spec_set ? std::max(2, std::min(16, o.spec)) : 8));
     if (o.draft_cap_set && o.draft_cap > 0) eff_df2_tree_n = std::max(2, std::min(eff_df2_tree_n, o.draft_cap));
     const float eff_draft_conf = (o.draft_conf >= 0.0f) ? o.draft_conf : 0.35f;
     if (use_df2) {

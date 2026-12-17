@@ -13,6 +13,9 @@
 #include "q4_prefill.hpp"       // dense_gemm: the tensor-core path of prefill batches
 #include "q4_verify_bw.hpp"     // Blackwell sm_120 m16n8k32 N=2..16 verify dense & MoE kernels
 #include "q4_vhead_bw.hpp"      // Blackwell lossless kBlocks=64 bit-plane S8_K lm_head verifier
+#include "q4_r9700.hpp"         // R9700 (gfx1201) per-device guard & sub-switches
+#include "q4_verify_r9700.hpp"  // R9700 gfx1201 Wave32 WMMA N=2..16 verify dense & MoE kernels
+#include "q4_vhead_r9700.hpp"   // R9700 gfx1201 lossless bit-plane S8_K lm_head verifier
 #include "strata/q4lite/q4_file.hpp"
 
 #include <cuda_runtime.h>
@@ -96,6 +99,8 @@ inline bool g_halo_s6_q8 = false;
 inline void gemv_dense(const DevMat& m, const float* x, int N, float* out, int out_stride, cudaStream_t s) {
     if (g_win_gemv && N >= 2 && N <= 64 && g_win_dev >= 0 &&
         gpu::bw_verify_dense(m.p, m.code, m.rows, m.cols, m.qp, m.ep, x, N, out, out_stride, g_win_dev, s)) return;
+    if (g_win_gemv && N >= 2 && N <= 16 && g_win_dev >= 0 &&
+        gpu::r9700_verify_dense(m.p, m.code, m.rows, m.cols, m.qp, m.ep, x, N, out, out_stride, g_win_dev, s)) return;
     if (N >= 2 && N <= 8 && N <= d_gemv_nmax() && d_win_nt() > 0) {
         if (m.qp && m.ep && gpu::gemv_s8_win(m.qp, m.ep, m.rows, m.cols, x, N, out, out_stride, s)) return;
         if (!(m.qp && m.ep) && m.code == 8 && m.p && (m.cols & 255) == 0 && (d_win_nt() == 2 || !s8f_skip().count(m.p)) && gpu::gemv_s8f_win(m.p, m.rows, m.cols, x, N, out, out_stride, s)) return;
