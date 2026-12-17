@@ -1,3 +1,10 @@
+# 上游 0.2.33 合併（Control／q4-lite 0.1.83，12/17，分支 `merge/upstream-0.2.33`）
+
+- [x] 461 個 commit、23 檔衝突，全部兩邊都留（上游新東西多在 R9700／RDNA2／RTX 30 20 GB+ 專用路徑，NVIDIA 這台不走）：q4-lite 驗證 GEMV 先試 R9700（CUDA 直接回 false）再走 fork win-NT；MTP grouped-TC 保留；Inkling 整個留 fork 版；設定登記表重產 2024 項。
+- [x] 上游 `r9700_q4_draft.hpp` 在 MSVC 編不過（lambda 抓 `constexpr kMaxT`，C2131），改 `static constexpr`。
+- [x] 測速（面板設定、3 題×256 字、交替 4 輪去掉暖機）：舊 0.1.79 一般 66.3／df2 95.4，新 0.1.83 67.1／94.8 tok/s，雜訊內。engine-local 已換 0.1.83，舊版備份 `strata-q4-lite-0.1.79.exe`。主引擎 `build-dual-0219` 已編好、未測速、未換。
+- [x] 檢查：cmake-cpu 189、py-tests 6419、py-serve 2795、py-tools 2855、host-test 2689、host-typecheck／build、docs、app-gate 過；snapshot 80 過（`tools/check` 900 s 上限在本機不夠，分兩段跑：41＋39）。HIP／SYCL／Metal 沒編。
+
 # Qwen4 Balanced 最快設定（12/14 完成；雙卡 5060 Ti + 3060 Ti、Balanced-abliterated 200K、int8、`--df2`）
 
 - [x] 面板設定加 `STRATA_Q4_ARCH_EXACT=1`（只開第二層、保真版：MOE_UNIFIED／SCRATCH_ALIAS／PLE_BATCH，HC_BF16 關）：卡上專家 5404→5595；經伺服器 temp 0.7、5 題×3 輪 63.9→67.7 tok/s（+6%），30 個回答都正常。
@@ -22,13 +29,9 @@
 - [x] 新增 `zh-TW` 語系（`*-zh-TW.json` 由 OpenCC s2twp 從簡體轉出，再改「自訂」「這台」與「」引號）；瀏覽器 zh-TW／HK 首次開啟自動選繁體。host 測試 2595 過、docs、app-gate 過。
 - [ ] Qwen4 影片輸入：引擎與 server 都只收單張圖，待使用者決定要不要做。
 
-# 上游 0.2.29 合併（Control 0.1.77，12/08，分支 `merge/upstream-0.2.29`）
+# 上游 0.2.29 合併（Control 0.1.77，12/08，已併 main）
 
-- [x] 7 檔衝突：fork 的雙卡 `--expert-gpu`、`--df2` 與上游 `STRATA_DFLASH2_FLAGS`／`draft_fallback` 並存；設定登記表重產（1693 項）；Qwen4 自訂檔案類型留 `.strata` 優先。
-- [x] 實測（雙卡交替）：q4-lite DFlash2 新 72.4／舊 72.6、67.3 tok/s；Qwen3.8 主引擎新 39.4／舊 40.3 tok/s，皆雜訊內；舊版自己跑兩次輸出也不同（既有）。engine-local 已換新版（舊版備份 12/14 已刪）。
-- [x] 測試加速：`tools/check` 用 pytest-xdist 多程序（`--py-workers`，預設 = `--jobs`），py-tests 54→12 分、py-serve 25→5、py-tools 12.5→3、snapshot 21→12。conftest 每檔還原設定檔、每測試還原 setup 的 `OLD_GPUS`／`GPU_PICK`／`_OWN_FIRST`／`SHAPE_ENGINE`（多程序下測試順序改變才露出的外洩）。
-- [x] 上游在 Windows 就失敗的 2 個：停止伺服器判斷連接埠釋放改用綁定（Windows 拒絕連線要 2 s，原本 1 s 逾時永遠判成佔用、白等 12 s 後誤報失敗）；下載逾時測試先暖機 opener。
-- [x] 檢查：py-tests 6091、py-serve 2760、py-tools 2565、snapshot 80、cmake-cpu 173、host-test 2594、docs、app-gate、host-typecheck／build 過。HIP／SYCL／Metal 這次沒編。
+- [x] fork `--expert-gpu`／`--df2` 與上游 DFlash2 旗標並存；`tools/check` 用 pytest-xdist 多程序；Windows 連接埠釋放改用綁定判斷。
 
 # 上游 main 合併（引擎 0.1.76 預備版，12/08，已併 main）
 
@@ -90,9 +93,5 @@
 
 # 上游 0.2.6 合併＋DeepSeek V4.1 去拒答版上 Colab G4
 
-- [x] 合併 0.2.6；Colab G4 DeepSeek V4.1（bench/results/2026-10-26-colab-g4-ds41/）。
+- [x] 合併 0.2.6；HIP 正負號技巧 opt-in（`-DSTRATA_HIP_SWAR_SIGNS=1`，0.2.33 起與上游 RDNA2 `STRATA_IQ_W32` 並存）；Colab G4 DeepSeek V4.1（bench/results/2026-10-26-colab-g4-ds41/）。
 - [ ] `ds4-up` 尚未在新機器實跑；200K 請求未完成；HTTP server 尚未把圖片送給 DeepSeek 引擎。
-
-# HIP IQ2/IQ3 正負號技巧（借鑑 llama.cpp）＋ 上游檢查
-
-- [x] HIP 正負號技巧 opt-in（`-DSTRATA_HIP_SWAR_SIGNS=1`）；WSL 有 ROCm 7.2.4 可編 HIP。
