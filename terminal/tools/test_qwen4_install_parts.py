@@ -12,10 +12,25 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(HERE.parent))
 import setup  # noqa: E402
 import strata_mcp as M  # noqa: E402
-from sparse_file import sparse_file  # noqa: E402
 from strata_control import qwen4_family as F, qwen4_fit  # noqa: E402
 
 FAMILY = "qwen4-35b-a3b"
+
+
+def _grow(fh, size: int) -> None:
+    """Make an open file `size` bytes long without writing them: truncate() on Windows writes the zeros (a model-sized file fills the disk), so mark it sparse and write only the last byte."""
+    if sys.platform != "win32":
+        fh.truncate(size)
+        return
+    import ctypes
+    import msvcrt
+    ctypes.windll.kernel32.DeviceIoControl(ctypes.c_void_p(msvcrt.get_osfhandle(fh.fileno())), 0x000900C4,  # FSCTL_SET_SPARSE
+                                           None, 0, None, 0, ctypes.byref(ctypes.c_ulong(0)), None)
+    if size <= 0:
+        fh.truncate(0)
+        return
+    fh.seek(size - 1)
+    fh.write(b"\0")
 
 
 def tier_names(build="Compact", ram=128.0, vram=24.0):
@@ -45,13 +60,15 @@ class TierParts(unittest.TestCase):
             self.assertEqual(prog["download"]["done_gb"], 0.0)
             # a whole first file, the rest waiting: the figure is the share of the TOTAL and never 100
             first = files[0]
-            sparse_file(first["path"], first["bytes"])
+            with open(first["path"], "wb") as fh:
+                _grow(fh, first["bytes"])
             prog = M.files_progress({}, dict(job), files)
             self.assertLess(prog["download"]["percent"], 100)
             self.assertLessEqual(prog["download"]["done_gb"], prog["download"]["total_gb"])
             self.assertGreater(prog["download"]["total_gb"] - prog["download"]["done_gb"], 20)        # the PLE table (21.8 GB) is still to come
             for f in files:                                                                  # every file whole
-                sparse_file(f["path"], f["bytes"])
+                with open(f["path"], "wb") as fh:
+                    _grow(fh, f["bytes"])
             prog = M.files_progress({}, dict(job), files)
             self.assertEqual(prog["download"]["percent"], 100)
             self.assertTrue(all(p["state"] == "done" for p in prog["parts"]))

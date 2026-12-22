@@ -15,7 +15,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import strata_mcp  # noqa: E402
 from strata_control import progress_words as W  # noqa: E402
-from sparse_file import sparse_file  # noqa: E402
 
 HEAD = ["Strata - Qwen3.8-Flash-Next on a normal PC", "=== Step 1: checking your PC ===", "  [ok] GPU: NVIDIA GeForce RTX 5070",
         "=== Step 2: your choices ===", "  [ok] size: Gyro-S", "=== Step 3: Python packages ===", "  [ok] numpy ...",
@@ -25,6 +24,22 @@ STEP5 = ["=== Step 5: downloading Qwen3.8-Flash-Next (Gyro) Gyro-S ===",
 MODEL_PROGRESS = "  Qwen3.8-Flash-Next-Gyro-S-TQ1_0.gguf:  30.53 / 58.49 GB (52%)   "
 CHECK = "  checking Qwen3.8-Flash-Next-Gyro-S-TQ1_0.gguf (SHA-256, 58.5 GB) ..."
 STEP6 = ["=== Step 6: preparing the model for Strata ==="]
+
+
+def _grow(fh, size: int) -> None:
+    """Make an open file `size` bytes long without writing them: truncate() on Windows writes the zeros (a model-sized file fills the disk), so mark it sparse and write only the last byte."""
+    if sys.platform != "win32":
+        fh.truncate(size)
+        return
+    import ctypes
+    import msvcrt
+    ctypes.windll.kernel32.DeviceIoControl(ctypes.c_void_p(msvcrt.get_osfhandle(fh.fileno())), 0x000900C4,  # FSCTL_SET_SPARSE
+                                           None, 0, None, 0, ctypes.byref(ctypes.c_ulong(0)), None)
+    if size <= 0:
+        fh.truncate(0)
+        return
+    fh.seek(size - 1)
+    fh.write(b"\0")
 
 
 def prog(lines):
@@ -154,7 +169,9 @@ class CombinedFigure(unittest.TestCase):
             files = [{"path": str(folder / "m-00001-of-00002.gguf"), "bytes": 1_000_000_000, "role": "model"}]
             prog_ = {"step": "5/7: downloading X", "download": {"file": "m-00001-of-00002.gguf", "done_gb": 0.5, "total_gb": 1.0, "percent": 50}}
             # the .part says 1000 bytes here; make it say 1 GB without writing it
-            sparse_file(part, 1_000_000_000)
+            import os
+            with open(part, "r+b") as f:
+                _grow(f, 1_000_000_000)
             out = strata_mcp.files_progress(prog_, {"total_gb": 1.0}, files)
             self.assertAlmostEqual(out["download"]["done_gb"], 0.5, places=2)
             self.assertEqual(out["download"]["percent"], 50)
@@ -173,7 +190,8 @@ class CombinedFigure(unittest.TestCase):
         model = folder / "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
         reader = folder / "mmproj-F16.gguf"
         for path, size in ((model, 22_853_663_008), (reader if reader_done else reader.with_name(reader.name + ".part"), 899_283_584)):
-            sparse_file(path, size)
+            with open(path, "wb") as f:
+                _grow(f, size)
         return [{"path": str(model), "bytes": 22_853_663_008, "role": "model"},
                 {"path": str(reader), "bytes": 899_283_584, "role": "vision"}]
 

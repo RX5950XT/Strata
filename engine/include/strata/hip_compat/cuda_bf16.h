@@ -1,6 +1,7 @@
 #pragma once
-// HIP: CUDA's bfloat16 names on ROCm's hip_bf16.h (same conversion functions: __float2bfloat16, __bfloat162float, __bfloat1622float2).
-// hip_bf16.h defines its own __shfl_*_sync overloads, so the shim's macros of those names (intrinsics.hpp) are set aside while it is read.
+// Included only by HIP builds. Maps the CUDA bfloat16 type names onto HIP's.
+// hip_bf16.h declares its own __shfl_*_sync overloads, which the shims in intrinsics.hpp would rename: hide them while
+// it is parsed.
 #pragma push_macro("__shfl_xor_sync")
 #pragma push_macro("__shfl_down_sync")
 #pragma push_macro("__shfl_up_sync")
@@ -18,3 +19,5 @@ typedef __hip_bfloat16 __nv_bfloat16;
 typedef __hip_bfloat162 __nv_bfloat162;
 // not in ROCm's header: two floats, each rounded to nearest even
 __host__ __device__ inline __nv_bfloat162 __floats2bfloat162_rn(float a, float b) { return __halves2bfloat162(__float2bfloat16(a), __float2bfloat16(b)); }
+// CUDA names that hip_bf16.h lacks (__float2bfloat16 already rounds to nearest even)
+__host__ __device__ inline __hip_bfloat16 __float2bfloat16_rn(float f) { return __float2bfloat16(f); }

@@ -321,6 +321,22 @@ Balanced 同樣四題：一般解碼 66.0、DFlash2 94.8 tok/s。
 
 單題生 128 個 token 比對輸出，開與不開前 128/128 個字完全相同（另一兩題因 GPU 與 CPU 結果加總順序不同，分別在第 55 與 66 字分岔，與雙卡模式同原因）。單執行緒單專家計算速度（`q4_moe_cpu_fast_test`，5700X）：code 1（S1.5）458 µs（1.56 GB/s）、code 2 214 µs（4.01 GB/s）、code 3 298 µs（4.21 GB/s）、code 4 223 µs（7.38 GB/s）、code 5 298 µs（6.84 GB/s）、code 6 313 µs（7.78 GB/s）、code 7（E8P）380 µs（2.26 GB/s）、code 8 241 µs（13.35 GB/s）。
 
+### 上游改用主引擎後，這台為什麼還留 q4-lite（2026-12-22，上游 0.2.37）
+
+上游 0.2.34 起停用 `strata-q4-lite`，Qwen4 的 `.strata` 模型先轉檔，再由主引擎 `strata`（`-DSTRATA_GEOMETRY=q4_lite`，0.1.89）執行。同一台機器（5060 Ti 16 GB＋3060 Ti 8 GB、5700X）、
+Balanced-abliterated、200K、int8、關思考、溫度 0、3 題各 256 token；每組跑 2 輪取平均：
+
+| 設定 | 程式碼 | 中文 | 故事 | 平均 tok/s | 讀約 5 萬 token |
+|---|---|---|---|---|---|
+| q4-lite 0.1.83 雙卡＋`--df2` | 115.3 | 86.0 | 69.3 | **87.0**（另一次 64.0） | 1354 tok/s |
+| q4-lite 0.1.83 雙卡，不開草稿 | 64.1 | 65.0 | 63.3 | 63.7 | 沒測 |
+| 主引擎單卡＋MTP | 57.7 | 41.4 | 14.4 | 33.5（另一次 32.6） | **2703 tok/s** |
+| 主引擎單卡，不開草稿 | 54.9 | 35.6 | 15.1 | 32.7 | 沒測 |
+| 主引擎兩卡分層（`--layer-split`）＋MTP | 33.8 | 30.9 | 25.8 | 29.6 | 沒測 |
+
+表中三題是各輪最高值，平均是全部輪次。主引擎對這個模型沒有能用的「第二張卡放專家」：`--expert-gpu` 自己關掉（`it needs the expert pool and the arena`），`--peer-device` 啟動時停在
+`native_expert_grouped: gate/up type 150`。所以設定檔的 `exe` 直接寫 q4-lite 檔案路徑時，`terminal/serve/q4lite_local.py` 會照舊啟動它；`component:` 寫法仍照上游搬到主引擎。
+
 ### 0.2.30 新開關實測（2026-12-14，q4-lite 0.1.79）
 
 測的是面板設定：Balanced-abliterated、5060 Ti＋3060 Ti、int8 KV、上下文上限 204,800、`--df2`、保留量 1,536 MiB。
