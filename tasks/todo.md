@@ -6,7 +6,7 @@
 - [x] `build-qwen4-main.bat` 編 Qwen4 用的主引擎；轉好的模型在 `models/qwen4-sc117-strata/main/`（約 6 GB，只供比較用，可刪）。
 - [x] 換上新引擎（輸贏都在雜訊內）：q4-lite 0.1.89 一般 67.9／df2 90.7（舊 0.1.83：66.7／90.1）；SC117 主引擎 0.1.89 寫字 41.4、讀 5 萬 token 1225（舊 0.1.77：42.5／1150）。舊版備份 `engine-local/strata-pre-0.1.89.exe`、`engine-local/q4lite/strata-q4-lite-0.1.83.exe`。
 - [ ] 上游自己在 Windows 就失敗、沒修：`test_qwen4_route_move`（讀到真顯卡）、`test_no_debugger_children`（telemetry／setup 清單數字沒更新）、`test_setup_rocm_pins`、`docs/AMD_HIP.md` 壞連結、host `nemochonk-reserve`（CRLF 工作檔）、`test_seed_fresh_on_minus_one`（Windows 時鐘太粗）。
-- 跑測試要用本體 Python 3.12，不要用 `.venv\Scripts\python`：它多一層子程序，server 測試收尾會報 WinError 32（70 個假失敗；本體 Python 太擠時也會有幾個，單檔重跑就過）。CMake 測試要把 `C:\msys64\ucrt64\bin` 放 PATH 最前，否則會抓錯執行庫而卡住。
+- 跑測試要用本體 Python 3.12，不要用 `.venv\Scripts\python`：它多一層子程序，server 測試收尾會報 WinError 32（70 個假失敗；本體 Python 太擠時也會有幾個，單檔重跑就過）。CMake 測試（MinGW）已改成把執行庫包進程式（`engine/CMakeLists.txt` 的 `-static`），不必再調 PATH；12/22 在 Git Bash 預設順序下 250 個測試 0 失敗。
 
 # 從舊合併留下的事
 

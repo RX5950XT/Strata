@@ -11,6 +11,11 @@
 # the worst of both outcomes.
 cmake_minimum_required(VERSION 3.24)
 project(strata VERSION 0.1.89 LANGUAGES CXX)
+# MinGW: link the GCC runtime in.  Git Bash puts Git's own, older libstdc++-6.dll first on PATH, and a test that loads
+# that one stops at an "entry point not found" window instead of running.  Before the includes: some of them already add tests.
+if(MINGW)
+  add_link_options(-static)
+endif()
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/strata_geometry.cmake)   # -DSTRATA_GEOMETRY=<name>: the model shape the kernels are compiled for (default flash_next, no flag added)
 # The build is cut by backend (cleanup 5.4): each file below only DEFINES macros (strata_<part>()), which run here, in this scope, at the place their
 # block used to be - so this file reads in the order the old single CMakeLists.txt evaluated.
