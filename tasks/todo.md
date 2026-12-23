@@ -3,6 +3,7 @@
 - [x] 115 個 commit 合併完。留 fork 的 q4-lite 雙卡（寫字 87 對主引擎 33.5 tok/s），取捨照 0.2.37：`exe` 寫檔案路徑走 `terminal/serve/q4lite_local.py`。
 - [x] 補上游兩個錯：`strata_cli/launch/settings.py` 少 `import os`（Mac 安裝會停）、`runtime_policy_test` 在繁中 Windows 要 `/utf-8`（現在 MSVC 直接編得過，253 個 CPU 測試全過）。
 - [x] q4-lite 讀 prompt +11.6%（兩張卡的搬運重疊），數字與試過沒用的做法在 `docs/DUAL-GPU.md`。舊版備份 `engine-local/q4lite/strata-q4-lite-0.1.89.exe`。
+- [x] SC117 用的主引擎也換成 0.1.92：交錯 3 輪寫字 53.8 對舊版 52.2、讀 22K 1430 對 1429 tok/s（平手）。舊版備份 `engine-local/strata-0.1.89.exe`。
 - [ ] 上游自己在 Windows 就失敗、沒修（純上游跑也一樣）：py-tests 9 個、py-tools 11 個（`test_setup_qwen4`、`test_strata_mcp` MacCatalog、`test_setup_feed_models`、`test_setup_rocm_pins`、`test_check_links`、`test_strata_tokenizer` 等）；舊問題 host `nemochonk-reserve`（CRLF）、`test_seed_fresh_on_minus_one`（時鐘太粗）。
 - [ ] HIP／SYCL／Metal 沒編；沒做長時間穩定性測試。
 - 跑測試用本體 Python 3.12，不要用 `.venv\Scripts\python`（server 測試收尾會報 WinError 32）。snapshot 單工要 30 分鐘，用 `pytest -n 8 --dist load tests/snapshot`。
