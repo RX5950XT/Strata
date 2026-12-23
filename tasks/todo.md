@@ -23,7 +23,7 @@
 
 # 12/08：面板跟著 configs 走＋繁體中文（未 commit）
 
-- [x] configs 只留 Balanced（預設）、SC117 IQ3_XXS、Inkling SQ-15，皆 200K＋看圖；Compact、SQ-10、SQ-20 模型檔已刪。
+- [x] configs 只留兩個 Qwen：Balanced（預設）、SC117 IQ3_XXS，皆 200K＋看圖。Inkling 12/23 依使用者要求從本機刪除（模型、引擎、分詞檔、設定）；原始碼與文件留著，模型備份在 HF `RX5950XT/Inkling-2-Mini-Uncensored-Strata`（刪前核對 SHA-256 相同），要用時重抓、用 `build-inkling.bat` 重編，參數 `--max-context 204800 --kv fp8 --kv-gpu 1 --chunk 2048 --vram-experts-gb 10`。
 - [x] 自訂設定檔（`custom: true`）在模型頁唯讀顯示上下文／投機解碼／看圖／顯示卡分工（host `presetOf`），載入只送 `{model}`，不再改寫設定檔；調優按鈕隱藏。
 - [x] 新增 `zh-TW` 語系（`*-zh-TW.json` 由 OpenCC s2twp 從簡體轉出，再改「自訂」「這台」與「」引號）；瀏覽器 zh-TW／HK 首次開啟自動選繁體。host 測試 2595 過、docs、app-gate 過。
 - [ ] Qwen4 影片輸入：引擎與 server 都只收單張圖，待使用者決定要不要做。
