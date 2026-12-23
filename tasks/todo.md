@@ -1,3 +1,10 @@
+# 上游 0.2.41 合併＋Muse 雙卡＋看圖修正（12/24，引擎 0.1.93，分支 `merge/upstream-0.2.41`，未推送）
+
+- [x] Qwen4 看圖追問 46 → 0.3 秒；Muse 看圖 128 → 5 秒、追問 30 → 0.6 秒；數字、做法、三個模型的瓶頸在 `docs/DUAL-GPU.md`「Muse-Glimmer 1.5 30B 用兩張卡」。
+- [x] Muse 引擎 `build-glimmer.bat` → `engine-local/glimmer/`；模型 `models/muse-glimmer-chips/`（看圖要用 BF16 檔，Q8 檔只能用 CPU 讀）。Qwen4 舊引擎備份 `engine-local/q4lite/strata-q4-lite-0.1.89-dual.exe`。
+- [ ] Muse：同一批權重兩張卡同時算（tensor parallel）沒做；有圖的長 prompt 第一次讀仍是兩張卡輪流。回答剛好在開頭被字數上限切斷時會露出 `<|start|>assistant`。
+- [ ] Qwen4：重新產生或改前文會整篇重讀（沒有中途存檔）。
+
 # 上游 0.2.40 合併＋讀 prompt 提速（12/23，引擎 0.1.92，分支 `merge/upstream-0.2.40`）
 
 - [x] 115 個 commit 合併完。留 fork 的 q4-lite 雙卡（寫字 87 對主引擎 33.5 tok/s），取捨照 0.2.37：`exe` 寫檔案路徑走 `terminal/serve/q4lite_local.py`。
