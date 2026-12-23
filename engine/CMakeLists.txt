@@ -10,7 +10,7 @@
 # building for a pre-Ampere arch would produce a binary that runs and is wrong about its own performance, which is
 # the worst of both outcomes.
 cmake_minimum_required(VERSION 3.24)
-project(strata VERSION 0.1.89 LANGUAGES CXX)
+project(strata VERSION 0.1.92 LANGUAGES CXX)
 # MinGW: link the GCC runtime in.  Git Bash puts Git's own, older libstdc++-6.dll first on PATH, and a test that loads
 # that one stops at an "entry point not found" window instead of running.  Before the includes: some of them already add tests.
 if(MINGW)
@@ -743,6 +743,19 @@ if(STRATA_BUILD_TESTS)
   add_executable(per_device_cache_test tests/prefill/per_device_cache_test.cpp)
   target_link_libraries(per_device_cache_test PRIVATE Threads::Threads)
   add_test(NAME per_device_cache_test COMMAND per_device_cache_test)
+  add_executable(per_device_scratch_test tests/prefill/per_device_scratch_test.cpp)
+  target_include_directories(per_device_scratch_test PRIVATE include)
+  target_link_libraries(per_device_scratch_test PRIVATE Threads::Threads)
+  add_test(NAME per_device_scratch_test COMMAND per_device_scratch_test)
+  add_executable(lm_stage_plan_test tests/prefill/lm_stage_plan_test.cpp)
+  target_include_directories(lm_stage_plan_test PRIVATE include)
+  add_test(NAME lm_stage_plan_test COMMAND lm_stage_plan_test)
+  add_executable(verify_bitplane_state_test tests/core/verify_bitplane_state_test.cpp)
+  target_include_directories(verify_bitplane_state_test PRIVATE include)
+  add_test(NAME verify_bitplane_state_test COMMAND verify_bitplane_state_test)
+  add_executable(p2p_safe_test tests/core/p2p_safe_test.cpp)
+  target_include_directories(p2p_safe_test PRIVATE include)
+  add_test(NAME p2p_safe_test COMMAND p2p_safe_test)
   add_executable(nvfp4_device_dispatch_test tests/prefill/nvfp4_device_dispatch_test.cpp)
   target_include_directories(nvfp4_device_dispatch_test PRIVATE include)
   add_test(NAME nvfp4_device_dispatch_test COMMAND nvfp4_device_dispatch_test)
@@ -1311,6 +1324,9 @@ if(STRATA_BUILD_TESTS)
   target_compile_features(moe_provider_test PRIVATE cxx_std_17)
   add_test(NAME moe_provider_test COMMAND moe_provider_test)
   add_executable(runtime_policy_test tests/runtime_policy_test.cpp tests/policy_headers.cpp)
+  if(MSVC)   # spec/span_proposers.hpp holds non-ASCII text; a Chinese Windows reads it as Big5 without this
+    target_compile_options(runtime_policy_test PRIVATE /utf-8)
+  endif()
   target_include_directories(runtime_policy_test PRIVATE include)
   target_compile_features(runtime_policy_test PRIVATE cxx_std_20)
   target_link_libraries(runtime_policy_test PRIVATE Threads::Threads)
@@ -1330,4 +1346,25 @@ if(STRATA_BUILD_NEMOCHONK AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/nemochonk/
     message(FATAL_ERROR "STRATA_BUILD_NEMOCHONK requires native NVIDIA CUDA (STRATA_ENABLE_CUDA=ON and STRATA_HIP_GFX906=OFF)")
   endif()
   add_subdirectory(src/nemochonk nemochonk)
+endif()
+
+# ---- strata-glimmer: Meta Muse-Glimmer 1.5 30B GGUF + DFlash-2 + Vision engine (src/glimmer, CUDA + AVX2/AVX-512) ----
+# OFF by default so existing CI presets stay unchanged; zero llama.cpp / zero GGML dependencies.
+option(STRATA_BUILD_MUSE_GLIMMER "Deprecated alias for STRATA_BUILD_GLIMMER (strata-glimmer)" OFF)
+if(STRATA_BUILD_MUSE_GLIMMER)
+  message(WARNING "STRATA_BUILD_MUSE_GLIMMER is deprecated and merged into strata-glimmer; enable -DSTRATA_BUILD_GLIMMER=ON instead.")
+endif()
+option(STRATA_BUILD_GLIMMER "Build strata-glimmer: Muse-Glimmer 1.5 native CUDA + AVX2/AVX-512 engine" ${STRATA_BUILD_MUSE_GLIMMER})
+if(STRATA_BUILD_GLIMMER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/glimmer/CMakeLists.txt")
+  if(NOT STRATA_ENABLE_CUDA OR STRATA_HIP_GFX906)
+    message(FATAL_ERROR "STRATA_BUILD_GLIMMER requires native NVIDIA CUDA (STRATA_ENABLE_CUDA=ON and STRATA_HIP_GFX906=OFF)")
+  endif()
+  add_subdirectory(src/glimmer glimmer)
+endif()
+
+# ---- strata-dsv41: DeepSeek-V4.1-Flash-1214 cleanroom CUDA + HIP + AVX2/AVX-512 engine (src/dsv41) ----
+# OFF by default so existing CI presets stay unchanged; zero ggml / zero llama.cpp / zero MMQ dependencies.
+option(STRATA_BUILD_DSV41 "Build strata-dsv41: DeepSeek-V4.1-Flash-1214 cleanroom CUDA/HIP + AVX2/AVX-512 engine" OFF)
+if(STRATA_BUILD_DSV41 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/dsv41/CMakeLists.txt")
+  add_subdirectory(src/dsv41 dsv41)
 endif()
