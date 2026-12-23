@@ -1,18 +1,17 @@
-# 上游 0.2.37 合併（引擎 0.1.89，12/22，分支 `merge/upstream-0.2.37`）
+# 上游 0.2.40 合併＋讀 prompt 提速（12/23，引擎 0.1.92，分支 `merge/upstream-0.2.40`）
 
-- [x] 924 個 commit、21 檔衝突全解。上游停用 `strata-q4-lite`、Qwen4 改走主引擎；本機實測 q4-lite 雙卡＋df2 87 tok/s、主引擎最好 33.5（讀 5 萬 token 則是 1354 對 2703），所以留 q4-lite。數字在 `docs/DUAL-GPU.md`。
-- [x] 上游刪掉的 q4-lite 啟動碼放在 `terminal/serve/q4lite_local.py`（測試 `test_q4lite_local.py`）：`exe` 寫檔案路徑才生效，也不會被自動轉到主引擎；`component:` 寫法照上游。10 種設定的參數與環境變數和舊版逐字相同，文字與看圖實跑正常。
-- [x] 其他取捨：`pool.cpp` 用上游「最後一個工作直接量化」＋fork 原生 Q2；prompt 比對留 fork 版（200K 全符合 2.63 對 4.62 ms）；Inkling 上游沒動。
-- [x] `build-qwen4-main.bat` 編 Qwen4 用的主引擎；轉好的模型在 `models/qwen4-sc117-strata/main/`（約 6 GB，只供比較用，可刪）。
-- [x] 換上新引擎（輸贏都在雜訊內）：q4-lite 0.1.89 一般 67.9／df2 90.7（舊 0.1.83：66.7／90.1）；SC117 主引擎 0.1.89 寫字 41.4、讀 5 萬 token 1225（舊 0.1.77：42.5／1150）。舊版備份 `engine-local/strata-pre-0.1.89.exe`、`engine-local/q4lite/strata-q4-lite-0.1.83.exe`。
-- [ ] 上游自己在 Windows 就失敗、沒修：`test_qwen4_route_move`（讀到真顯卡）、`test_no_debugger_children`（telemetry／setup 清單數字沒更新）、`test_setup_rocm_pins`、`docs/AMD_HIP.md` 壞連結、host `nemochonk-reserve`（CRLF 工作檔）、`test_seed_fresh_on_minus_one`（Windows 時鐘太粗）。
-- 跑測試要用本體 Python 3.12，不要用 `.venv\Scripts\python`：它多一層子程序，server 測試收尾會報 WinError 32（70 個假失敗；本體 Python 太擠時也會有幾個，單檔重跑就過）。CMake 測試（MinGW）已改成把執行庫包進程式（`engine/CMakeLists.txt` 的 `-static`），不必再調 PATH；12/22 在 Git Bash 預設順序下 250 個測試 0 失敗。
+- [x] 115 個 commit 合併完。留 fork 的 q4-lite 雙卡（寫字 87 對主引擎 33.5 tok/s），取捨照 0.2.37：`exe` 寫檔案路徑走 `terminal/serve/q4lite_local.py`。
+- [x] 補上游兩個錯：`strata_cli/launch/settings.py` 少 `import os`（Mac 安裝會停）、`runtime_policy_test` 在繁中 Windows 要 `/utf-8`（現在 MSVC 直接編得過，253 個 CPU 測試全過）。
+- [x] q4-lite 讀 prompt +11.6%（兩張卡的搬運重疊），數字與試過沒用的做法在 `docs/DUAL-GPU.md`。舊版備份 `engine-local/q4lite/strata-q4-lite-0.1.89.exe`。
+- [ ] 上游自己在 Windows 就失敗、沒修（純上游跑也一樣）：py-tests 9 個、py-tools 11 個（`test_setup_qwen4`、`test_strata_mcp` MacCatalog、`test_setup_feed_models`、`test_setup_rocm_pins`、`test_check_links`、`test_strata_tokenizer` 等）；舊問題 host `nemochonk-reserve`（CRLF）、`test_seed_fresh_on_minus_one`（時鐘太粗）。
+- [ ] HIP／SYCL／Metal 沒編；沒做長時間穩定性測試。
+- 跑測試用本體 Python 3.12，不要用 `.venv\Scripts\python`（server 測試收尾會報 WinError 32）。snapshot 單工要 30 分鐘，用 `pytest -n 8 --dist load tests/snapshot`。
+- 主引擎轉好的 Qwen4 模型在 `models/qwen4-sc117-strata/main/`（約 6 GB，只供比較，可刪）。
 
 # 從舊合併留下的事
 
 - [ ] 測速別在使用者玩遊戲時跑：引擎吃滿 5060 Ti 顯存＋鎖約 20 GB RAM，12/13 遊戲因此被關。
 - [ ] `.strata` v3 更新只認官方檔名，abliterated 版不會被提示；改用 v3 會失去去拒答權重。
-- [ ] HIP／SYCL／Metal 沒編（0.2.37 這次也是）；沒做長時間穩定性測試。
 
 # Qwen4 Balanced 最快設定（12/14 完成；雙卡 5060 Ti + 3060 Ti、Balanced-abliterated 200K、int8、`--df2`）
 
