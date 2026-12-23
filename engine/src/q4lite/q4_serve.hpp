@@ -309,8 +309,8 @@ inline int pictures_prepare(const Q4Engine& E, const ServeCfg& cfg, GenReq& q, M
     std::string ierr;
     if (!cfg.vision->build(q.ids, q.images, cfg.max_ctx, cfg.n_embd, mp, ierr)) { proto("ERR image: %s", ierr.c_str()); return -1; }
     for (size_t i = 0; i < mp.tokens.size(); ++i) proto("IMG %zu %d", i + 1, mp.tokens[i]);
-    std::fprintf(stderr, "[vision] %zu picture(s), %zu picture rows, encoded in %.2f s (%s%s)\n", mp.tokens.size(), mp.emb.size() / static_cast<size_t>(mp.D), mp.encode_ms / 1000.0,
-                 cfg.vision->backend().c_str(), mp.any_cpu ? ", CPU for at least one" : "");
+    std::fprintf(stderr, "[vision] %zu picture(s) (%d read before), %zu picture rows, encoded in %.2f s (%s%s)\n", mp.tokens.size(), mp.cached, mp.emb.size() / static_cast<size_t>(mp.D),
+                 mp.encode_ms / 1000.0, cfg.vision->backend().c_str(), mp.any_cpu ? ", CPU for at least one" : "");
     q.ids = mp.ids;
     return 1;
 }
@@ -330,6 +330,31 @@ inline bool mm_table_for(Q4Engine& E, bool mm_req, const MmPrompt& mp, bool& dir
         return true;
     }
     return false;
+}
+
+// The pictures the resident state was built with (fork): a request may continue from the resident cells when these hold what it would compute itself: the same tokens (checked by the caller),
+// the same M-RoPE positions and, for the cells of a picture, the same picture.  A text request has the identity positions and no picture.
+struct ResidentMm {
+    std::vector<int32_t> table;    // [cells][3]; empty = the identity (text)
+    std::vector<uint64_t> keys;    // content keys of the pictures, in prompt order
+    void set(bool mm_req, const MmPrompt& mp) {
+        if (mm_req) { table = mp.table; keys = mp.keys; }
+        else { table.clear(); keys.clear(); }
+    }
+};
+inline bool mm_prefix_same(const ResidentMm& r, bool mm_req, const MmPrompt& mp, const std::vector<int>& ids, int cells, int img_tok) {
+    if (r.table.empty() && !mm_req) return true;
+    const auto at = [](const std::vector<int32_t>& t, int c, int a) { const size_t i = static_cast<size_t>(c) * 3 + a; return i < t.size() ? t[i] : c; };
+    static const std::vector<int32_t> kText;
+    const std::vector<int32_t>& now = mm_req ? mp.table : kText;
+    size_t runs = 0;
+    for (int c = 0; c < cells; ++c) {
+        for (int a = 0; a < 3; ++a) if (at(r.table, c, a) != at(now, c, a)) return false;
+        if (ids[static_cast<size_t>(c)] == img_tok && (c == 0 || ids[static_cast<size_t>(c) - 1] != img_tok)) ++runs;
+    }
+    if (runs == 0) return true;
+    if (!mm_req || runs > r.keys.size() || runs > mp.keys.size()) return false;
+    return std::equal(r.keys.begin(), r.keys.begin() + static_cast<std::ptrdiff_t>(runs), mp.keys.begin());
 }
 
 // the picture rows of the prefill chunk done .. done+n go to the engine's next forward() (rows of text tokens stay null)
@@ -376,6 +401,8 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
     in.start();
     std::string line;
     bool mm_dirty = false;     // the device M-RoPE table holds a picture request's positions
+    ResidentMm res_mm;         // the positions and pictures of the resident state
+    const int img_tok = cfg.vision ? cfg.vision->cfg().image_token : 248056;
     bool res_bypass = false;   // the Loop mode the resident state was built in (a request of the other mode reads its prompt again)
     std::vector<int> tok;      // the tokens of the resident state (the last request's prompt and what it generated)
     int fed = 0;               // positions of tok whose KV / state is resident (== E.pos() when valid)
@@ -398,7 +425,8 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
             continue;
         }
         in.stop.store(false);
-        // ---- pictures: one image=<path> key per <|image_pad|> placeholder (inside <|vision_start|> ... <|vision_end|>); the engine encodes them, expands the run, builds the M-RoPE table.  No prefix reuse, no MTP for such a request.
+        // ---- pictures: one image=<path> key per <|image_pad|> placeholder (inside <|vision_start|> ... <|vision_end|>); the engine encodes them, expands the run, builds the M-RoPE table.  Such a request
+        // continues from the resident state like a text one when its positions and pictures match (mm_prefix_same); the --df2 drafter works on it, MTP and the --dflash2 runner do not.
         const double t_pic0 = now_s();
         MmPrompt mp;
         bool mm_req = false;
@@ -422,8 +450,9 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
         const int room = max_ctx - T0 - 1;
         const int limit = std::min(q.max_new, std::max(0, room));
         const double t_req = now_s();
-        // ---- the M-RoPE table: a picture request has its own; the first text request after one puts the identity back and starts from an empty context (the resident cells were rotated by the picture's positions)
-        { bool mf = false; if (mm_table_for(E, mm_req, mp, mm_dirty, err, mf)) { tok.clear(); fed = 0; } if (mf) { proto("ERR image: %s", err.c_str()); return 1; } }
+        // ---- the M-RoPE table: a picture request has its own, a text request the identity; whether the resident cells still fit it is checked below
+        { bool mf = false; mm_table_for(E, mm_req, mp, mm_dirty, err, mf); if (mf) { proto("ERR image: %s", err.c_str()); return 1; } }
+        const bool draft_ok = !mm_req || cfg.df2;
         // ---- prefix reuse
         int common = 0;
         {
@@ -431,7 +460,8 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
             while (common < m && tok[common] == q.ids[common]) ++common;
         }
         int start = 0;
-        if (!mm_req && fed > 0 && E.pos() == fed && common >= fed && fed < T0) start = fed;   // the resident state is a prefix of this prompt (never for a picture request)
+        if (fed > 0 && E.pos() == fed && common >= fed && fed < T0 && mm_prefix_same(res_mm, mm_req, mp, q.ids, fed, img_tok)) start = fed;   // the resident state is a prefix of this prompt
+        res_mm.set(mm_req, mp);
         if (start > 0 && bypass != res_bypass) start = 0;
         if (start == 0) {
             E.reset();
@@ -476,7 +506,7 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
                 }
                 if (df2_run) df2_run->ingest_suffix_host(q.ids.data() + done, n, E.stream());
             }
-            if (spec && !mm_req) {
+            if (spec && draft_ok) {
                 if (last) { last_off = done; last_n = n; }
                 else if (!spec->chunk(q.ids.data() + done, n, done, q.ids[done + n], err)) {
                     proto("ERR mtp: %s", err.c_str());
@@ -579,7 +609,7 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
                 fed = E.pos();
                 continue;
             }
-            if (spec && !mm_req && made == 1) {
+            if (spec && draft_ok && made == 1) {
                 // speculative rounds for the rest of the request (the first token above came from the prefill logits through the normal sampler)
                 SpecSampling sp;
                 sp.temperature = q.temperature; sp.top_p = q.top_p; sp.min_p = q.min_p; sp.top_k = q.top_k; sp.seed = q.seed;

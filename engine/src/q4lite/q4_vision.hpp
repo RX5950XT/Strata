@@ -5,6 +5,8 @@
 //   * Q4Vision::init reads the file's HEADER only (config + tensor table + sizes): a missing, truncated or foreign file makes init fail with a message and the engine runs text only;
 //   * the weights go to the card at the first picture (VisionGpu, lazily) and stay (idle unload is opt-in: the VRAM is reserved for them at start, see q4_main --vision-reserve-mib);
 //     a picture that does not fit on the card goes through the CPU encoder, the next one tries the card again;
+//   * a picture that was read once is not read again (fork): build() keeps the rows of the last pictures by the content of their files (kRowCacheBytes of RAM), so a chat that carries its
+//     pictures in every request encodes only the new ones; without room kept for the reader (--vision-reserve-mib 0) the card's copy of the weights is freed after each new picture;
 //   * build() turns a prompt with ONE <|image_pad|> per picture (inside <|vision_start|> ... <|vision_end|>) into the expanded prompt, the picture rows and the M-RoPE table.
 #pragma once
 
@@ -15,6 +17,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <list>
 #include <memory>
 #include <string>
 #include <vector>
@@ -28,6 +31,7 @@ struct VisionOpts {
     int threads = 0;                // CPU encoder threads (0 = all)
     int device = 0;
     int64_t max_pixels = 0;         // > 0: a smaller budget than the reader's 1024 tokens (--vision-max-pixels)
+    bool release = false;           // free the card's copy of the weights after every request that read a new picture (no room is kept for it)
 };
 
 struct MmPrompt {
@@ -36,6 +40,8 @@ struct MmPrompt {
     std::vector<const float*> row;        // per prompt token: its picture row (into emb), or null for a text token
     std::vector<int32_t> table;           // M-RoPE (t, h, w) of the cells 0 .. cells-1 (cells >= ids.size(): the text that follows the prompt)
     std::vector<int> tokens;              // picture tokens of each picture
+    std::vector<uint64_t> keys;           // content key of each picture's file (prefix reuse: the same key = the same rows)
+    int cached = 0;                       // pictures whose rows came from the cache
     double encode_ms = 0;
     bool any_cpu = false;                 // a picture went through the CPU encoder
     int D = 0;
@@ -75,8 +81,15 @@ public:
         std::vector<std::vector<float>> pre(files.size());   // rows of .sve test records
         std::vector<int> tok;
         std::vector<std::pair<int, int>> grids;
+        mp.keys.assign(files.size(), 0);
         for (size_t i = 0; i < files.size(); ++i) {
-            if (files[i].size() > 4 && files[i].compare(files[i].size() - 4, 4, ".sve") == 0) {   // test hook: a finished picture record (strata-vision's own output) instead of a picture: the same engine path with the reference reader's rows
+            if (!file_key(files[i], mp.keys[i])) { err = "cannot read " + files[i]; return false; }
+            if (const Rows* r = cached_rows(mp.keys[i])) {   // read before: the rows and the grid are known
+                pre[i] = r->rows;
+                ims[i].gh = r->gh;
+                ims[i].gw = r->gw;
+                ++mp.cached;
+            } else if (files[i].size() > 4 && files[i].compare(files[i].size() - 4, 4, ".sve") == 0) {   // test hook: a finished picture record (strata-vision's own output) instead of a picture: the same engine path with the reference reader's rows
                 if (!load_sve(files[i], pre[i], ims[i], err)) return false;
             } else if (!ling32::vision_prepare_file(c, files[i], ims[i], err)) {
                 return false;
@@ -118,7 +131,10 @@ public:
             if (mp.ids[i] != c.image_token) { ++i; continue; }
             std::vector<float> e;
             if (!pre[k].empty()) e = pre[k];
-            else if (!encode_one(ims[k], e, err, mp)) return false;
+            else {
+                if (!encode_one(ims[k], e, err, mp)) return false;
+                keep_rows(mp.keys[k], ims[k].gh, ims[k].gw, e);
+            }
             if (e.size() != static_cast<size_t>(tok[k]) * D) { err = "the picture reader returned " + std::to_string(e.size() / D) + " rows, expected " + std::to_string(tok[k]); return false; }
             std::copy(e.begin(), e.end(), mp.emb.begin() + static_cast<std::ptrdiff_t>(at * static_cast<size_t>(D)));
             for (int j = 0; j < tok[k]; ++j) mp.row[i + static_cast<size_t>(j)] = mp.emb.data() + (at + static_cast<size_t>(j)) * static_cast<size_t>(D);
@@ -126,6 +142,7 @@ public:
             i += static_cast<size_t>(tok[k]);
             ++k;
         }
+        if (o_.release && gpu_ && mp.cached < static_cast<int>(files.size())) gpu_->unload();
         mp.encode_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         return true;
     }
@@ -143,6 +160,35 @@ public:
     const ling32::VisionGpuStats& gpu_stats() const { return gpu_stats_; }
 
 private:
+    // ---- rows of the pictures read last, newest first (one 1024-token picture = 8 MiB)
+    struct Rows { uint64_t key; int gh, gw; std::vector<float> rows; };
+    static constexpr size_t kRowCacheBytes = 512ull << 20;
+    static bool file_key(const std::string& path, uint64_t& key) {   // FNV-1a over the file's bytes and its length
+        std::FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) return false;
+        uint64_t h = 1469598103934665603ull, n = 0;
+        std::vector<unsigned char> buf(1 << 16);
+        for (size_t got; (got = std::fread(buf.data(), 1, buf.size(), f)) > 0; n += got)
+            for (size_t i = 0; i < got; ++i) h = (h ^ buf[i]) * 1099511628211ull;
+        const bool ok = !std::ferror(f);
+        std::fclose(f);
+        key = (h ^ n) * 1099511628211ull;
+        return ok;
+    }
+    const Rows* cached_rows(uint64_t key) {
+        for (auto it = rows_.begin(); it != rows_.end(); ++it)
+            if (it->key == key) { rows_.splice(rows_.begin(), rows_, it); return &rows_.front(); }
+        return nullptr;
+    }
+    void keep_rows(uint64_t key, int gh, int gw, const std::vector<float>& rows) {
+        rows_.push_front({key, gh, gw, rows});
+        size_t bytes = 0;
+        for (auto it = rows_.begin(); it != rows_.end();) {
+            bytes += it->rows.size() * sizeof(float);
+            if (bytes > kRowCacheBytes && it != rows_.begin()) it = rows_.erase(it);
+            else ++it;
+        }
+    }
     // strata-vision's record: int32 'SVE1', n, nx, ny, n_embd, then float32 [n][n_embd] (the grid is ny x nx merged tokens = a 2ny x 2nx patch grid)
     static bool load_sve(const std::string& path, std::vector<float>& rows, ling32::PreparedImage& im, std::string& err) {
         std::FILE* f = std::fopen(path.c_str(), "rb");
@@ -184,6 +230,7 @@ private:
     std::unique_ptr<ling32::VisionGpu> gpu_;
     std::unique_ptr<ling32::VisionWeights> cpu_;
     ling32::VisionGpuStats gpu_stats_;
+    std::list<Rows> rows_;
 };
 
 }  // namespace strata::q4lite
