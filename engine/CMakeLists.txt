@@ -10,7 +10,7 @@
 # building for a pre-Ampere arch would produce a binary that runs and is wrong about its own performance, which is
 # the worst of both outcomes.
 cmake_minimum_required(VERSION 3.24)
-project(strata VERSION 0.1.92 LANGUAGES CXX)
+project(strata VERSION 0.1.93 LANGUAGES CXX)
 # MinGW: link the GCC runtime in.  Git Bash puts Git's own, older libstdc++-6.dll first on PATH, and a test that loads
 # that one stops at an "entry point not found" window instead of running.  Before the includes: some of them already add tests.
 if(MINGW)
