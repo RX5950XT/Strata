@@ -292,6 +292,9 @@ struct GlimmerRuntimeFlags {
     bool batch_sync_consolidate = false;  // GLIMMER_BATCH_SYNC_CONSOLIDATE
     bool vision_gpu_fast = false;         // GLIMMER_VISION_GPU_FAST
     bool vision_gpu_resident = false;     // GLIMMER_VISION_GPU_RESIDENT
+    int repack_reserve_mib[2] = {-1, -1}; // GLIMMER_REPACK_RESERVE_MIB, _MIB1 (free VRAM kept by the fast IQ* layout; -1 = auto)
+    bool split_graphs = true;             // GLIMMER_SPLIT_GRAPHS (two cards: one CUDA graph per card)
+    int vision_device = -1;               // GLIMMER_VISION_DEVICE (card for the GPU_FAST picture reader; -1 = card 0)
 
     // ---- Volta sm_70 packing flags ----
     bool pack_q4k = true;                       // GLIMMER_PACK_Q4K
@@ -430,6 +433,10 @@ struct GlimmerRuntimeFlags {
         f.batch_sync_consolidate = parse_env_bool(lookup("GLIMMER_BATCH_SYNC_CONSOLIDATE"), false);
         f.vision_gpu_fast = parse_env_bool(lookup("GLIMMER_VISION_GPU_FAST"), false);
         f.vision_gpu_resident = parse_env_bool(lookup("GLIMMER_VISION_GPU_RESIDENT"), false);
+        f.repack_reserve_mib[0] = parse_env_int(lookup("GLIMMER_REPACK_RESERVE_MIB"), 0, 1 << 20, -1);
+        f.repack_reserve_mib[1] = parse_env_int(lookup("GLIMMER_REPACK_RESERVE_MIB1"), 0, 1 << 20, -1);
+        f.split_graphs = parse_env_bool(lookup("GLIMMER_SPLIT_GRAPHS"), true);
+        f.vision_device = parse_env_int(lookup("GLIMMER_VISION_DEVICE"), 0, 15, -1);
 
         // Volta sm_70 packing flags
         f.pack_q4k = parse_env_bool(lookup("GLIMMER_PACK_Q4K"), true);
