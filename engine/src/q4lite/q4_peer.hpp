@@ -40,6 +40,7 @@ public:
 
     void set_doorbell(bool on) override;
     void launch_peer_step(int N) override;
+    void send_input(int il, int N, const float* d0_xr, cudaStream_t s0) override;
     void launch(int il, int N, const float* d0_xr, const int* d0_ridx, const float* d0_rw, cudaStream_t s0) override;
     void join_and_add(int il, int N, float* d0_y, cudaStream_t s0) override;
     std::string report() const override;

@@ -116,10 +116,10 @@ __global__ void k_peer_wait_add(float* __restrict__ d0_y, const float* __restric
     for (int i = threadIdx.x; i < n_x; i += blockDim.x) d0_y[i] += ld_cv(h_y + i);
 }
 
-// Event-sync path (prefill N > 16): combine only peer-owned experts into dev1 d_y [N, D].
+// Event-sync path (prefill N > 16): combine only peer-owned experts of rows t0.. straight into mapped pinned y [N, D].
 __global__ void k_peer_combine(const float* __restrict__ ye, const float* __restrict__ w, const int* __restrict__ ridx,
-                               const uint8_t* const* __restrict__ slab_ptrs, int layer_base, int top_k, int D, float* __restrict__ y) {
-    const int t = blockIdx.y, d = blockIdx.x * blockDim.x + threadIdx.x;
+                               const uint8_t* const* __restrict__ slab_ptrs, int layer_base, int top_k, int D, float* __restrict__ y, int t0) {
+    const int t = t0 + blockIdx.y, d = blockIdx.x * blockDim.x + threadIdx.x;
     if (d >= D) return;
     float s = 0.0f;
     for (int k = 0; k < top_k; ++k) {
@@ -159,16 +159,22 @@ struct PeerExperts::Impl {
     std::vector<const uint8_t*> slabs;               // host copy of the dev1 table: the dev1 pool entries, plus the RAM-tier experts set_host_table hands over
     std::vector<const uint8_t*> pool_slabs;          // the dev1 pool entries only
     int n_host = 0;                                  // RAM-tier experts in the table now
-    float *d_xr = nullptr, *d_rw = nullptr, *d_gu = nullptr, *d_act = nullptr, *d_ye = nullptr, *d_y = nullptr;
+    float *d_xr = nullptr, *d_rw = nullptr, *d_gu = nullptr, *d_act = nullptr, *d_ye = nullptr;
     int *d_ridx = nullptr, *d_ctr = nullptr, *d_done_ctr = nullptr;
     gpu::GroupWork gw;
     cudaStream_t s1 = nullptr;
-    cudaEvent_t ev_in = nullptr, ev_out = nullptr;   // ev_in on dev0, ev_out on dev1 (prefill path)
+    cudaEvent_t ev_in = nullptr;                     // on dev0 (prefill path)
+    // The prefill path overlaps its transfers: xr goes out in kSend row slices on copy streams of its own while the router runs (send_input),
+    // y comes back in kBack slices, each added by dev0 as soon as it is there.
+    static constexpr int kSend = 4, kBack = 2;
+    cudaStream_t s0c = nullptr, s1c = nullptr;       // xr: dev0 -> pinned, pinned -> dev1
+    cudaEvent_t ev_xr = nullptr, ev_sent[kSend] = {}, ev_got = nullptr, ev_back[kBack] = {};
+    int sent_layer = -1;
     cudaGraphExec_t g1[kDoorbellMaxN + 1] = {};      // cached 40-layer peer graphs on dev1 for N = 1..16
     // Event-sync staging (prefill N > 16)
     float *h_xr = nullptr, *h_rw = nullptr, *h_y = nullptr;
     int* h_ridx = nullptr;
-    float* h_y_d0 = nullptr;
+    float *h_y_d0 = nullptr, *h_y_d1 = nullptr;
     // Zero-copy mapped doorbell staging (decode / verify N <= 16, per-layer slots)
     size_t db_xr_slot = 0, db_ri_slot = 0;
     float *h_db_xr = nullptr, *h_db_rw = nullptr, *h_db_y = nullptr;
@@ -196,7 +202,9 @@ void PeerExperts::release() {
         for (int n = 0; n <= kDoorbellMaxN; ++n) {
             if (P.g1[n]) { cudaGraphExecDestroy(P.g1[n]); P.g1[n] = nullptr; }
         }
-        if (P.ev_out) { cudaEventDestroy(P.ev_out); P.ev_out = nullptr; }
+        if (P.ev_got) { cudaEventDestroy(P.ev_got); P.ev_got = nullptr; }
+        for (cudaEvent_t& ev : P.ev_back) if (ev) { cudaEventDestroy(ev); ev = nullptr; }
+        if (P.s1c) { cudaStreamDestroy(P.s1c); P.s1c = nullptr; }
         if (P.s1) { cudaStreamDestroy(P.s1); P.s1 = nullptr; }
         gpu::grouped_free(P.gw);
         if (P.pool) { cudaFree(P.pool); P.pool = nullptr; }
@@ -210,10 +218,13 @@ void PeerExperts::release() {
         if (P.d_gu) { cudaFree(P.d_gu); P.d_gu = nullptr; }
         if (P.d_act) { cudaFree(P.d_act); P.d_act = nullptr; }
         if (P.d_ye) { cudaFree(P.d_ye); P.d_ye = nullptr; }
-        if (P.d_y) { cudaFree(P.d_y); P.d_y = nullptr; }
         cudaSetDevice(P.dev0);
     }
     if (P.ev_in) { cudaEventDestroy(P.ev_in); P.ev_in = nullptr; }
+    if (P.ev_xr) { cudaEventDestroy(P.ev_xr); P.ev_xr = nullptr; }
+    for (cudaEvent_t& ev : P.ev_sent) if (ev) { cudaEventDestroy(ev); ev = nullptr; }
+    if (P.s0c) { cudaStreamDestroy(P.s0c); P.s0c = nullptr; }
+    P.sent_layer = -1;
     if (P.h_xr) { cudaFreeHost(P.h_xr); P.h_xr = nullptr; }
     if (P.h_rw) { cudaFreeHost(P.h_rw); P.h_rw = nullptr; }
     if (P.h_ridx) { cudaFreeHost(P.h_ridx); P.h_ridx = nullptr; }
@@ -280,6 +291,9 @@ bool PeerExperts::init(int dev0, int dev1, const GpuModel& model, const ElasticP
     // Event on dev0 + portable mapped staging buffers
     cudaError_t e = cudaSetDevice(dev0);
     if (e == cudaSuccess) e = cudaEventCreateWithFlags(&P.ev_in, cudaEventDisableTiming);
+    if (e == cudaSuccess) e = cudaEventCreateWithFlags(&P.ev_xr, cudaEventDisableTiming);
+    for (cudaEvent_t& ev : P.ev_sent) if (e == cudaSuccess) e = cudaEventCreateWithFlags(&ev, cudaEventDisableTiming);
+    if (e == cudaSuccess) e = cudaStreamCreateWithFlags(&P.s0c, cudaStreamNonBlocking);
     if (e == cudaSuccess) e = cudaHostAlloc(reinterpret_cast<void**>(&P.h_xr), M * c.D * sizeof(float), hflags);
     if (e == cudaSuccess) e = cudaHostAlloc(reinterpret_cast<void**>(&P.h_ridx), MP * sizeof(int), hflags);
     if (e == cudaSuccess) e = cudaHostAlloc(reinterpret_cast<void**>(&P.h_rw), MP * sizeof(float), hflags);
@@ -319,7 +333,10 @@ bool PeerExperts::init(int dev0, int dev1, const GpuModel& model, const ElasticP
     if (e == cudaSuccess) e = cudaHostGetDevicePointer(reinterpret_cast<void**>(&P.h_out_flag_d1), P.h_out_flag, 0);
     if (e == cudaSuccess) e = cudaHostGetDevicePointer(reinterpret_cast<void**>(&P.h_target_seq_d1), P.h_target_seq, 0);
     if (e == cudaSuccess) e = cudaStreamCreateWithFlags(&P.s1, cudaStreamNonBlocking);
-    if (e == cudaSuccess) e = cudaEventCreateWithFlags(&P.ev_out, cudaEventDisableTiming);
+    if (e == cudaSuccess) e = cudaStreamCreateWithFlags(&P.s1c, cudaStreamNonBlocking);
+    if (e == cudaSuccess) e = cudaEventCreateWithFlags(&P.ev_got, cudaEventDisableTiming);
+    for (cudaEvent_t& ev : P.ev_back) if (e == cudaSuccess) e = cudaEventCreateWithFlags(&ev, cudaEventDisableTiming);
+    if (e == cudaSuccess) e = cudaHostGetDevicePointer(reinterpret_cast<void**>(&P.h_y_d1), P.h_y, 0);
     if (e == cudaSuccess) e = cudaMalloc(reinterpret_cast<void**>(&P.d_experts), n * sizeof(ExpertDesc));
     if (e == cudaSuccess) e = cudaMemcpy(P.d_experts, model.experts.data(), n * sizeof(ExpertDesc), cudaMemcpyHostToDevice);
     if (e == cudaSuccess) e = cudaMalloc(reinterpret_cast<void**>(&P.d_slab_ptrs), n * sizeof(void*));
@@ -333,7 +350,6 @@ bool PeerExperts::init(int dev0, int dev1, const GpuModel& model, const ElasticP
     if (e == cudaSuccess) e = cudaMalloc(reinterpret_cast<void**>(&P.d_gu), MP * 2 * c.I_moe * sizeof(float));
     if (e == cudaSuccess) e = cudaMalloc(reinterpret_cast<void**>(&P.d_act), MP * c.I_moe * sizeof(float));
     if (e == cudaSuccess) e = cudaMalloc(reinterpret_cast<void**>(&P.d_ye), MP * c.D * sizeof(float));
-    if (e == cudaSuccess) e = cudaMalloc(reinterpret_cast<void**>(&P.d_y), M * c.D * sizeof(float));
     if (e != cudaSuccess) { err = cu_err(e, "dev1 scratch"); release(); return false; }
     if (!gpu::grouped_alloc(P.gw, static_cast<int>(MP), c.n_exp)) { err = "peer GPU: grouped_alloc failed"; release(); return false; }
 
@@ -459,6 +475,29 @@ void PeerExperts::launch_peer_step(int N) {
     cudaSetDevice(P.dev0);
 }
 
+void PeerExperts::send_input(int il, int N, const float* d0_xr, cudaStream_t s0) {
+    Impl& P = *p_;
+    if (!P.active || (P.doorbell && N <= kDoorbellMaxN)) return;
+    // h_xr / d_xr are free: s0 has waited for the previous layer's y, which the peer computed from them
+    cudaEventRecord(P.ev_xr, s0);
+    cudaStreamWaitEvent(P.s0c, P.ev_xr, 0);
+    const auto row = [&](int i) { return static_cast<size_t>(N) * i / Impl::kSend * P.D; };
+    for (int i = 0; i < Impl::kSend; ++i) {
+        cudaMemcpyAsync(P.h_xr + row(i), d0_xr + row(i), (row(i + 1) - row(i)) * sizeof(float), cudaMemcpyDeviceToHost, P.s0c);
+        cudaEventRecord(P.ev_sent[i], P.s0c);
+    }
+    (void)cudaStreamQuery(P.s0c);   // flush the WDDM command queue
+    cudaSetDevice(P.dev1);
+    for (int i = 0; i < Impl::kSend; ++i) {
+        cudaStreamWaitEvent(P.s1c, P.ev_sent[i], 0);
+        cudaMemcpyAsync(P.d_xr + row(i), P.h_xr + row(i), (row(i + 1) - row(i)) * sizeof(float), cudaMemcpyHostToDevice, P.s1c);
+    }
+    cudaEventRecord(P.ev_got, P.s1c);
+    (void)cudaStreamQuery(P.s1c);
+    cudaSetDevice(P.dev0);
+    P.sent_layer = il;
+}
+
 void PeerExperts::launch(int il, int N, const float* d0_xr, const int* d0_ridx, const float* d0_rw, cudaStream_t s0) {
     Impl& P = *p_;
     if (!P.active) return;
@@ -470,17 +509,17 @@ void PeerExperts::launch(int il, int N, const float* d0_xr, const int* d0_ridx, 
                                        N * P.D, N * P.top_k, &P.h_in_flag_d0[il], P.h_target_seq_d0);
         return;
     }
-    const size_t xbytes = static_cast<size_t>(N) * P.D * sizeof(float);
+    if (P.sent_layer != il) send_input(il, N, d0_xr, s0);
+    P.sent_layer = -1;
     const size_t rbytes = static_cast<size_t>(N) * P.top_k * sizeof(int);
     const size_t wbytes = static_cast<size_t>(N) * P.top_k * sizeof(float);
-    cudaMemcpyAsync(P.h_xr, d0_xr, xbytes, cudaMemcpyDeviceToHost, s0);
     cudaMemcpyAsync(P.h_ridx, d0_ridx, rbytes, cudaMemcpyDeviceToHost, s0);
     cudaMemcpyAsync(P.h_rw, d0_rw, wbytes, cudaMemcpyDeviceToHost, s0);
     cudaEventRecord(P.ev_in, s0);
 
     cudaSetDevice(P.dev1);
     cudaStreamWaitEvent(P.s1, P.ev_in, 0);
-    cudaMemcpyAsync(P.d_xr, P.h_xr, xbytes, cudaMemcpyHostToDevice, P.s1);
+    cudaStreamWaitEvent(P.s1, P.ev_got, 0);
     cudaMemcpyAsync(P.d_ridx, P.h_ridx, rbytes, cudaMemcpyHostToDevice, P.s1);
     cudaMemcpyAsync(P.d_rw, P.h_rw, wbytes, cudaMemcpyHostToDevice, P.s1);
 
@@ -496,9 +535,12 @@ void PeerExperts::launch(int il, int N, const float* d0_xr, const int* d0_ridx, 
         gpu::moe_act(P.pool, P.d_experts, lb, P.d_ridx, P.d_gu, N, P.top_k, P.I_moe, 0.0f, false, P.d_act, false, P.s1, P.d_slab_ptrs);
         gpu::moe_dn(P.pool, P.d_experts, lb, P.d_ridx, N, P.top_k, P.n_exp, P.D, P.I_moe, P.d_act, false, P.d_ye, P.s1, P.d_slab_ptrs);
     }
-    k_peer_combine<<<dim3((P.D + 255) / 256, N), 256, 0, P.s1>>>(P.d_ye, P.d_rw, P.d_ridx, P.d_slab_ptrs, lb, P.top_k, P.D, P.d_y);
-    cudaMemcpyAsync(P.h_y, P.d_y, xbytes, cudaMemcpyDeviceToHost, P.s1);
-    cudaEventRecord(P.ev_out, P.s1);
+    for (int i = 0; i < Impl::kBack; ++i) {
+        const int t0 = N * i / Impl::kBack, t1 = N * (i + 1) / Impl::kBack;
+        if (t1 > t0) k_peer_combine<<<dim3((P.D + 255) / 256, t1 - t0), 256, 0, P.s1>>>(P.d_ye, P.d_rw, P.d_ridx, P.d_slab_ptrs, lb, P.top_k, P.D, P.h_y_d1, t0);
+        cudaEventRecord(P.ev_back[i], P.s1);
+    }
+    (void)cudaStreamQuery(P.s1);
     cudaSetDevice(P.dev0);
 }
 
@@ -510,9 +552,12 @@ void PeerExperts::join_and_add(int il, int N, float* d0_y, cudaStream_t s0) {
         k_peer_wait_add<<<1, 256, 0, s0>>>(d0_y, P.h_db_y_d0 + xoff, N * P.D, &P.h_out_flag_d0[il], P.h_target_seq_d0);
         return;
     }
-    cudaStreamWaitEvent(s0, P.ev_out, 0);
-    const int total = N * P.D;
-    k_add_peer_y<<<(total + 255) / 256, 256, 0, s0>>>(d0_y, P.h_y_d0, total);
+    for (int i = 0; i < Impl::kBack; ++i) {
+        const int t0 = N * i / Impl::kBack, t1 = N * (i + 1) / Impl::kBack, total = (t1 - t0) * P.D;
+        const size_t at = static_cast<size_t>(t0) * P.D;
+        cudaStreamWaitEvent(s0, P.ev_back[i], 0);
+        if (total > 0) k_add_peer_y<<<(total + 255) / 256, 256, 0, s0>>>(d0_y + at, P.h_y_d0 + at, total);
+    }
 }
 
 void peer_db_send(const float* xr, const int* ridx, const float* rw, float* h_xr, int* h_ridx, float* h_rw, int n_x, int n_r, uint32_t* h_in_flag, const uint32_t* h_target,

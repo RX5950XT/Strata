@@ -160,6 +160,7 @@ struct ExpertPeer {
     virtual ~ExpertPeer() = default;
     virtual void set_doorbell(bool on) = 0;
     virtual void launch_peer_step(int N) = 0;
+    virtual void send_input(int, int, const float*, cudaStream_t) {}   // optional: xr is ready, before the router has run; launch() follows with the same xr
     virtual void launch(int il, int N, const float* d0_xr, const int* d0_ridx, const float* d0_rw, cudaStream_t s0) = 0;
     virtual void join_and_add(int il, int N, float* d0_y, cudaStream_t s0) = 0;
     virtual std::string report() const = 0;
