@@ -2,7 +2,28 @@
 
 研究日期 2026-09-28。目標機器：RTX 5060 Ti 16 GB（主卡，sm_120）＋ RTX 3060 Ti 8 GB（sm_86），兩張都跑在 PCIe 4.0 x8，沒有 NVLink，也不能走 P2P（Windows、WDDM、GeForce）。
 
-## 結論
+## 現在的設定與速度（2026-12-24，上游 0.2.41，引擎 0.1.93）
+
+三個模型都是去拒答版、200K 上下文（204,800）、8 位元 KV、投機解碼和看圖都開，兩張卡一起用。面板用 `PANEL.bat` 開。
+
+| | Qwen4-35B-A3B（預設） | Qwen3.8-Flash-Next | Muse-Glimmer 1.5 30B |
+|---|---|---|---|
+| 量化 | SC117 Balanced（`.strata`） | SC117 GSQ-RCO IQ3_XXS | Kujirachan GSQ-RCO CHiPS IQ3_XXS |
+| 設定檔（`configs/`） | `strata-qwen4-35b-a3b-balanced-abliterated.json` | `strata-sc117-iq3_xxs.json` | `strata-muse-glimmer-chips-iq3_xxs.json` |
+| 引擎（`engine-local/`） | `q4lite/strata-q4-lite.exe` | `strata.exe` | `glimmer/strata-glimmer.exe` |
+| 投機解碼 | DFlash2，自動挑 2／3／4／6／8 | MTP，`--spec 4 --spec-min-p 0.5` | DFlash-2，`--draft-k 7` |
+| 3060 Ti 做什麼 | 放主卡裝不下的專家 | 放第二批專家、看圖 | 第 32 層以後、看圖 |
+| 其他重要設定 | `STRATA_Q4_ARCH_EXACT=1`、`STRATA_Q4_D_HC=0`、看圖放主卡 | `--prefill 8192`、`--mtp-window 65536`、主卡留 1036 MiB、副卡留 700 MiB | `--split-layer 32`、主卡留 1536 MiB、副卡留 700 MiB |
+| **讀 prompt（tok/s）** | **1630–1766** | **1399–1429** | **1426–1438** |
+| **寫故事（tok/s）** | **79–80** | **44–48** | **38** |
+| **寫程式（tok/s）** | **92–102** | **57–58** | **62–86** |
+| 啟動時間 | 33–37 秒 | 60–67 秒 | 64–71 秒 |
+| 卡在哪 | 主卡計算（忙 96–97%） | 專家放不進顯存，GPU 和 CPU 輪流（CPU 約 78%） | GPU 解壓計算，兩張卡輪流（約 60%／36%） |
+
+量法：經 `terminal/serve/server.py`、上面的設定檔、溫度 0、關思考。先讀約 2.3 萬 token，再接著寫故事和 B-tree 程式各 900 個 token；三個模型交錯跑 2 輪，表中是兩輪的最低到最高，時間含送出請求到收完。
+只有 2 輪，同設定重跑會差約 10%，Muse 寫程式差更多。和下面各節的數字題目、長度不同，不能直接比。
+
+## 結論（最初的研究，2026-09-28）
 
 **把 3060 Ti 當成「第二個 expert cache」，接在 CPU expert pool 的 hook 裡。**
 
