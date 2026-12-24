@@ -2,6 +2,8 @@
 
 - [x] Qwen4 看圖追問 46 → 0.3 秒；Muse 看圖 128 → 5 秒、追問 30 → 0.6 秒；數字、做法、三個模型的瓶頸在 `docs/DUAL-GPU.md`「Muse-Glimmer 1.5 30B 用兩張卡」。
 - [x] Muse 引擎 `build-glimmer.bat` → `engine-local/glimmer/`；模型 `models/muse-glimmer-chips/`（看圖要用 BF16 檔，Q8 檔只能用 CPU 讀）。Qwen4 舊引擎備份 `engine-local/q4lite/strata-q4-lite-0.1.89-dual.exe`。
+- [x] Qwen3.8 主引擎換成 0.1.93：交錯（新 2 輪、舊 4 輪），寫程式 51.0 對 52.1、故事 41.9 對 41.3、讀 23K 1258 對 1264 tok/s（平手），看圖正常。舊版 `engine-local/strata-0.1.92.exe`。
+- [x] 檢查：docs、host-build、host-typecheck 過；py-tests、py-serve、py-tools 剩下的失敗在純上游也一樣（`test_engine_deps`、`test_strata_tokenizer`、`test_setup_download_tail` 單跑會過）；host 1 個是舊的 `nemochonk-reserve`。snapshot 80 過（6 工 37 分鐘）。
 - [ ] Muse：同一批權重兩張卡同時算（tensor parallel）沒做；有圖的長 prompt 第一次讀仍是兩張卡輪流。回答剛好在開頭被字數上限切斷時會露出 `<|start|>assistant`。
 - [ ] Qwen4：重新產生或改前文會整篇重讀（沒有中途存檔）。
 
