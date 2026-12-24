@@ -112,7 +112,9 @@ export const qwen4MtpReadyFor = (config, table = QWEN4_STRATA_READY) => qwen4Mtp
  *  package's reader and reserves no card memory for it at start (the 0.2.33 AMD gate: code4217 read on the RX 7900 XT, RX 6700 XT, R9700 and Strix Halo; decode with pictures on = off).  A saved tier still on
  *  strata-q4-lite (`--model <Tier>.strata`, not moved yet; no route writes one since 0.2.34) keeps QWEN4_STRATA_VISION_BACKENDS.hip = false (the start-time reserve). */
 export const qwen4MainRouteConfig = config => { const a = Array.isArray(config?.args) ? config.args.map(String) : []; return a.includes('--native') && a.includes('--pack'); };
-export const qwen4VisionReadyFor = (config, table = QWEN4_STRATA_READY, engineReady = undefined) => qwen4VisionReady(qwen4BuildOfConfig(config), table, config?.backend, QWEN4_STRATA_METAL_READY, engineReady)
+/** fork: a run config that names its own strata-q4-lite file (never a `component:` one). The server asks that program itself whether it reads pictures (serve/q4lite_local.py), so the table above does not decide for it. */
+export const qwen4LocalStandalone = config => { const exe = String(config?.exe ?? ''); return !exe.startsWith('component:') && /[\\/]strata-q4-lite(\.exe)?$/i.test(exe); };
+export const qwen4VisionReadyFor = (config, table = QWEN4_STRATA_READY, engineReady = undefined) => qwen4VisionReady(qwen4BuildOfConfig(config), table, config?.backend, QWEN4_STRATA_METAL_READY, engineReady) || qwen4LocalStandalone(config)
   || (engineReady === true && String(config?.backend ?? '').toLowerCase() === 'hip' && ['compact', 'balanced', 'ultra'].includes(String(qwen4BuildOfConfig(config) ?? '').toLowerCase()) && qwen4MainRouteConfig(config));
 export const QWEN4_LOOP_COMING_LABEL = 'Loop (2 steps) - coming soon';
 export const QWEN4_LOOP_COMING_NOTE = 'Coming soon: Loop (2 steps) needs engine support that is not in this release yet. It stays off for now.';

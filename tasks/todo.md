@@ -5,6 +5,8 @@
 - 重編：`build-dual.bat`（Qwen3.8）、`build-q4lite.bat`（Qwen4）、`build-glimmer.bat`（Muse）。編譯暫存已清掉，下次會從頭編；編完要自己把 exe 複製到 `engine-local/`。
 - 合併上游的取捨：Qwen4 留 fork 的 `strata-q4-lite`（雙卡寫字 87 對主引擎 33.5 tok/s），`exe` 寫檔案路徑時走 `terminal/serve/q4lite_local.py`；Inkling 留 fork 版；Muse 雙卡改動在 `engine/src/glimmer/glimmer_engine.cu`。
 
+- 面板會拿掉它認為引擎不支援的參數：`qwen4LocalStandalone`（`app/host/server/qwen4.mjs`）讓自編的 `strata-q4-lite.exe` 保留 `--vision`；合併上游時別弄丟。
+
 # 還沒做
 
 - [ ] Muse：同一批權重兩張卡同時算（tensor parallel）；有圖的長 prompt 第一次讀仍是兩張卡輪流；回答剛好在開頭被字數上限切斷時會露出 `<|start|>assistant`。

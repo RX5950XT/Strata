@@ -135,6 +135,8 @@ test('AMD (0.2.33 one engine): Read pictures for a .strata tier only where it ru
   assert.equal(qwen4VisionReadyFor(moved, undefined, true), true, 'the moved run config keeps --vision at Load');
   assert.equal(qwen4VisionReadyFor(moved, undefined, false), false, 'Control says the engine reads none: off');
   assert.equal(qwen4VisionReadyFor(q4lite, undefined, true), false, 'on strata-q4-lite the hip reserve rule stays');
+  assert.equal(qwen4VisionReadyFor({ exe: 'D:\\engine\\strata-q4-lite.exe', args: ['--model', 'Qwen4-35B-A3B-Balanced.strata'] }), true, 'fork: a local strata-q4-lite is asked by the server, so --vision stays');
+  assert.equal(qwen4VisionReadyFor({ exe: 'component:strata-q4-lite/strata-q4-lite', args: ['--model', 'Qwen4-35B-A3B-Balanced.strata'] }), false, 'a component one follows the table');
   assert.equal(qwen4VisionReadyFor({ ...moved, model_name: 'qwen4-35b-a3b-ud-q4_k_xl' }, undefined, true), true, 'the GGUF builds: unchanged');
 });
 
