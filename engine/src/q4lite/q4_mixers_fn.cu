@@ -1101,6 +1101,32 @@ public:
         return true;
     }
 
+    size_t ckpt_bytes() const override {
+        if (!m_ || S_ != 1 || T_ != 1 || use_halo_ || use_gdn_bf16_ || use_radix_ || !elastic_ix_ || strata::kernels::qsa_ward_lsa_enabled()) return 0;
+        size_t n = 0;
+        for (int il = 0; il < nl_; ++il) {
+            if (attn_state_present(attn_[il].st) && attn_[il].st.kv_fmt >= kKvSeal4) return 0;
+            each_ckpt_part(il, [&](void*, size_t b) { n += b; });
+        }
+        return n;
+    }
+    bool ckpt_copy(uint8_t* host, bool save, int pos, cudaStream_t s, std::string& err) override {
+        for (int il = 0; il < nl_; ++il) {
+            if (save && (gdn_[il].pending || attn_[il].pending)) { err = "prompt checkpoint: a speculative window is open"; return false; }
+            each_ckpt_part(il, [&](void* dev, size_t b) {
+                cudaMemcpyAsync(save ? static_cast<void*>(host) : dev, save ? dev : static_cast<void*>(host), b, save ? cudaMemcpyDeviceToHost : cudaMemcpyHostToDevice, s);
+                host += b;
+            });
+            if (save) continue;
+            gdn_[il].pending = attn_[il].pending = false;
+            gdn_[il].vb.n = attn_[il].vb.n = 0;
+            pos_[il] = pos;
+        }
+        if (!save) verify_mode_ = false;
+        MX_CK(cudaGetLastError(), err);
+        return true;
+    }
+
     size_t state_bytes() const override { return arena_bytes_ + static_cast<size_t>(radix_arena_.pool_bytes()); }
     bool ensure_ctx(int cells, std::string& err) override {
         if (radix_arena_.active()) {
@@ -1113,6 +1139,18 @@ public:
 private:
     struct G { GdnWeights w; GdnState st; GdnVerifyBuf vb; bool pending = false; };
     struct A { AttnWeights w; AttnState st; AttnVerifyBuf vb; bool pending = false; };
+
+    template <class F>
+    void each_ckpt_part(int il, F&& f) const {   // f(device pointer, bytes)
+        const GdnState& g = gdn_[il].st;
+        const AttnState& a = attn_[il].st;
+        if (gdn_state_present(g)) { f(g.S, gdn_state_bytes(gs_)); f(g.hist, gdn_hist_bytes(gs_)); }
+        if (attn_state_present(a)) {
+            f(a.ix_tail, static_cast<size_t>(as_.ixb - 1) * as_.ixd * sizeof(float));
+            f(a.ix_dead, static_cast<size_t>(as_.ixd) * sizeof(float));
+            f(a.ix_block_pos, sizeof(int32_t));
+        }
+    }
 
     // a non-null stream for the commit / rollback kernels (the native indexer refuses the default stream); synchronised by rollback() itself
     cudaStream_t rb_stream() {

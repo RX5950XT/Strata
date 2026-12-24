@@ -109,6 +109,13 @@ public:
     bool forward_spec_logits(const int* ids, int N, std::vector<float>* logits, int* argmax_out, std::string& err);
     bool spec_commit(int n_keep, std::string& err);
     bool eager_spec_ok(int N) const;
+    // ---- prompt checkpoints (q4_prompt_cache.hpp).  A checkpoint is the state that no position addresses, saved at pos(); it can be put back while the KV rows below its position are still those
+    // of its tokens.  ckpt_bytes() = 0: this configuration has none.  kv_copy moves the KV rows of positions 0 .. cells - 1 between the card and a host block laid out for block_cells positions.
+    size_t ckpt_bytes() const;
+    bool ckpt_save(uint8_t* host, std::string& err);
+    bool ckpt_restore(const uint8_t* host, int pos, std::string& err);
+    size_t kv_bytes(int cells) const;
+    bool kv_copy(uint8_t* host, int block_cells, int cells, bool save, std::string& err);
     int host_experts() const { return m_ ? m_->experts_host : 0; }
     // ---- graph-based speculative window (the mixers' window-graph interface, q4_mixers.hpp).  spec_launch enqueues, WITHOUT a host sync: the ids / PLE rows H2D, the verify
     // graph of size N (embed -> 40 layers -> head -> device argmax -> device accept) and the commit graph (mixer state, PLE conv history of the first `keep` rows).  The
@@ -179,6 +186,7 @@ public:
     double last_forward_ms = 0;
 
 private:
+    size_t ple_hist_bytes() const;
     struct Impl;
     std::unique_ptr<Impl> p_;
     GpuModel* m_ = nullptr;

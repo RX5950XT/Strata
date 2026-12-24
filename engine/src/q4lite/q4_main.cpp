@@ -119,6 +119,7 @@ struct Opts {
     std::string expert_gpu = "off";     // --expert-gpu DEV: second CUDA GPU for host-spilled experts ("off" or device index)
     std::string cpu_experts = "off";    // --cpu-experts N|auto|off: CPU worker threads that compute a share of the RAM-tier experts (q4_cpu_experts.hpp); auto: physical cores - 2
     std::string cpu_share = "auto";     // --cpu-share auto|F: the fraction of the RAM-tier experts the CPU owns (auto calibrates from the host's speed; STRATA_Q4_CPU_SHARE overrides)
+    double prompt_cache_gb = 8.0;       // --prompt-cache-gb G: --serve keeps checkpoints of the prompts it read and parks chats in RAM (q4_prompt_cache.hpp); 0 = off
     long long prefill_yield_tokens = -1;   // --prefill-yield-tokens N: -1 = not given (STRATA_PREFILL_YIELD_TOKENS decides; unset = off), 0 = off
     bool par_test = false;
     bool mtp_q4_selftest = false;       // --mtp-q4-selftest: the Q4_G64 draft-head GEMV against references (random data, no model)
@@ -212,6 +213,7 @@ bool parse_args(int argc, char** argv, Opts& o) {
         else if (a == "--reps") o.reps = std::atoi(next());
         else if (a == "--mtp") o.mtp = next();
         else if (a == "--df2") o.df2 = next();
+        else if (a == "--prompt-cache-gb") o.prompt_cache_gb = std::atof(next());
         else if (a == "--draft") o.draft_kind = next();
         else if (a == "--draft-model" || a == "--dflash2") o.dflash2 = next();
         else if (a == "--draft-vocab" || a == "--mtp-draft-vocab") o.draft_vocab = next();
@@ -1018,6 +1020,7 @@ int main(int argc, char** argv) {
                          strata::program::prefill_yield::q4_pass_tokens(sc.chunk, sc.prefill_yield_tokens, sc.prefill_yield_exact, true), sc.chunk,
                          sc.prefill_yield_exact ? " (exact: whole chunks)" : "");
         sc.n_embd = model.cfg.D;
+        sc.prompt_cache_gb = o.prompt_cache_gb;
         if (vision_on && eng.mm_enabled()) sc.vision = &vision;
         // After an "ERR ..." line the serve loop returns 1, but the reader thread of LineInput is still blocked in getline(std::cin) on the Control's open pipe and holds the stdin lock; the libc exit() that
         // follows a return from main takes that lock and never returns (glibc: the process sits in futex_wait for ever, GPU idle, no exit code).  Leave at once instead; the OS frees the card.

@@ -48,6 +48,8 @@ public:
     // the block for `anchor` at position `pos` (all positions < pos committed): ndraft <= 7 drafts (and the selector's probability of each)
     bool draft(int anchor, int pos, int ndraft, int* drafts, float* probs, std::string& err);
     int ctx_hi() const;                               // one past the highest committed position fed (0 after reset)
+    size_t ring_bytes() const;                        // prompt checkpoints (q4_prompt_cache.hpp): the ring and its positions, to a host block (save) or back from it
+    bool ring_copy(uint8_t* host, bool save, std::string& err);
     // one round of drafter work after a verify window, as one graph: the kept rows of the window's taps (rows 0 .. keep - 1, positions pos0 ...) into
     // the context, then the block for the next token at pos0 + keep.  chain_dev: keep and that token come from the device (the window's keep and argmax
     // rows: greedy, no host sync between the verify and the draft); chain_host: from the host (sampling).  Both only enqueue, with the copy of the drafts

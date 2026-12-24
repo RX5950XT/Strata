@@ -31,6 +31,10 @@ public:
     virtual bool rollback(int pos0, int n_keep, std::string&) { (void)pos0; (void)n_keep; return false; }
     virtual bool rollback_on_stream(int pos0, int n_keep, cudaStream_t s, std::string& err) { (void)s; return rollback(pos0, n_keep, err); }
     virtual size_t state_bytes() const { return 0; }
+    // prompt checkpoints (q4_prompt_cache.hpp): the part of the state that no position addresses (recurrent states, conv histories, the indexer's raw tail).  ckpt_bytes() = 0: not supported.
+    // ckpt_copy enqueues the copies on s: to `host` (save) or back from it (then every layer stands at position `pos`); the KV rows below `pos` are the caller's to keep.
+    virtual size_t ckpt_bytes() const { return 0; }
+    virtual bool ckpt_copy(uint8_t* host, bool save, int pos, cudaStream_t s, std::string& err) { (void)host; (void)save; (void)pos; (void)s; err = "prompt checkpoints: not supported"; return false; }
     // ---- batch slots (--parallel N, EngineOptions::slots): independent sequences, each with its own GDN / conv / KV state.  set_slot(k) picks the slot every later call (gdn, attn, graph /
     // window calls, ensure_ctx) works on; reset_slot(k) empties one slot (reset() empties all).  gdn_batch / attn_batch run ONE decode token of each of B rows from different slots:
     // row r of x / xr / y is slot slots[r] at position pos[r]; the projections run once over the rows, the recurrences per slot.  Speculative windows (MTP) exist for slot 0 only.

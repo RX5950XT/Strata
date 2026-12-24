@@ -58,6 +58,11 @@ bool KvElastic::init(const std::vector<Pool>& pools, int64_t init_cells, std::st
 }
 
 uint8_t* KvElastic::pool(int i) const { return p_->pools[static_cast<size_t>(i)]->range.base(); }
+int KvElastic::pools() const { return static_cast<int>(p_->pools.size()); }
+uint64_t KvElastic::prefix_bytes(int i, int64_t cells) const {
+    const Impl::P& q = *p_->pools[static_cast<size_t>(i)];
+    return std::min<uint64_t>(q.full, static_cast<uint64_t>((cells + 3) / 4 * 4) * q.per_cell);
+}
 
 int64_t KvElastic::cells_mapped() const {
     int64_t m = INT64_MAX;

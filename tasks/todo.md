@@ -1,4 +1,4 @@
-# 現況（2026-12-24，上游 0.2.41，引擎 0.1.93）
+# 現況（2026-12-25，上游 0.2.41，引擎 0.1.93）
 
 - 三個模型的設定、速度、瓶頸：`docs/DUAL-GPU.md` 最前面「現在的設定與速度」。面板：`PANEL.bat`（`http://127.0.0.1:8791`），讀 `configs/strata-*.json`。
 - 每個引擎只留一個舊版備份：`engine-local/strata-0.1.92.exe`、`engine-local/q4lite/strata-q4-lite-0.1.89-dual.exe`。
@@ -7,10 +7,13 @@
 
 - 面板會拿掉它認為引擎不支援的參數：`qwen4LocalStandalone`（`app/host/server/qwen4.mjs`）讓自編的 `strata-q4-lite.exe` 保留 `--vision`；合併上游時別弄丟。
 
+- Qwen4 會記住讀過的對話（`q4_prompt_cache.hpp`，`--prompt-cache-gb`，預設 8）；做法、數字和同一天試過沒用的東西在 `docs/DUAL-GPU.md`「Qwen4 記住讀過的對話」。要回到舊行為就加 `--prompt-cache-gb 0`。
+- 螢幕：使用者打算把兩塊副螢幕改接 3060 Ti。接好後：把 AxonDeck、Edge、Discord 指定給 3060 Ti，三個模型重測，Muse 再試 `--split-layer 34`／`35`。
+
 # 還沒做
 
-- [ ] Muse：同一批權重兩張卡同時算（tensor parallel）；有圖的長 prompt 第一次讀仍是兩張卡輪流；回答剛好在開頭被字數上限切斷時會露出 `<|start|>assistant`。
-- [ ] Qwen4：重新產生或改前文會整篇重讀（沒有中途存檔）；影片輸入沒做（引擎與 server 都只收單張圖，待使用者決定）。
+- [ ] Muse：同一批權重兩張卡同時算（tensor parallel）：量過交換成本，推算寫字最多快 20–33%、讀 prompt 會變慢，不建議做（`docs/DUAL-GPU.md` Muse 段）；有圖的長 prompt 第一次讀仍是兩張卡輪流；回答剛好在開頭被字數上限切斷時會露出 `<|start|>assistant`。
+- [ ] Qwen4：影片輸入沒做（引擎與 server 都只收單張圖，待使用者決定）。
 - [ ] Qwen4 雙卡同一題不保證每次輸出一樣，投機與不投機也會分岔（浮點累積，舊版同樣）。可試 DMTP（MTP 猜第 1 字＋DFlash2 接後面，arXiv 2611.37561）。
 - [ ] `.strata` v3 更新只認官方檔名，去拒答版不會被提示；改用 v3 會失去去拒答權重。
 - [ ] HIP／SYCL／Metal 沒編；沒做長時間穩定性測試。

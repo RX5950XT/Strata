@@ -17,13 +17,15 @@
 // Only protocol lines go to stdout; everything else (the loader's reports, notes about ignored flags) goes to stderr.
 //
 // Prefix reuse (always on): the KV caches and the GDN / conv state stay between requests.  A prompt that extends the resident tokens (the previous prompt plus what it generated, minus the
-// last token that was never fed) continues from there; anything else resets (the recurrent state cannot be rewound).  RESUME n says how many prompt tokens were not read again.
+// last token that was never fed) continues from there; any other prompt goes back to the longest kept state it begins with (q4_prompt_cache.hpp, --prompt-cache-gb), else resets (the recurrent state
+// cannot be rewound).  RESUME n says how many prompt tokens were not read again.
 #pragma once
 
 #include "q4_dflash2_bw.hpp"
 #include "q4_engine.hpp"
 #include "q4_mtp.hpp"
 #include "q4_df2.hpp"
+#include "q4_prompt_cache.hpp"
 #include "q4_vision.hpp"
 
 #include <algorithm>
@@ -68,6 +70,8 @@ struct ServeCfg {
     Q4Vision* vision = nullptr;                       // --vision: the picture reader (header checked, weights on the card at the first picture); null = pictures are off (ERR image)
     int64_t prefill_yield_tokens = 0;                 // STRATA_PREFILL_YIELD_TOKENS / --prefill-yield-tokens (q4_serve_batch.hpp): 0 = off (every pass reads `chunk` tokens)
     bool prefill_yield_exact = false;                 // STRATA_PREFILL_YIELD_TOKENS_EXACT: whole chunks only (prefill_yield.hpp)
+    double prompt_cache_gb = 0.0;                     // --prompt-cache-gb G: host RAM for prompt checkpoints and parked chats (q4_prompt_cache.hpp); 0 = off
+    int im_start = 248045;                            // <|im_start|>: a message begins
 };
 
 namespace serve_detail {
@@ -415,6 +419,9 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
         std::fprintf(stderr, "q4-lite: host drafts on (lookup min match %d, max window %d, numeric digit0 %d)\n", cfg.lookup.min_match, cfg.lookup.max_t, cfg.lookup.digit0);
     }
     auto is_eos = [&](int t) { return std::find(cfg.eos.begin(), cfg.eos.end(), t) != cfg.eos.end(); };
+    // the other drafters keep state of their own that a checkpoint does not hold
+    PromptCache<ResidentMm> cache(E, cfg.df2, cfg.mtp || df2_dev || cfg.loop_passes >= 2 ? 0 : static_cast<uint64_t>(std::max(0.0, cfg.prompt_cache_gb) * 1073741824.0));
+    if (cache.on()) std::fprintf(stderr, "q4-lite: prompt cache on: up to %.1f GiB of RAM, %.0f MiB per checkpoint\n", cfg.prompt_cache_gb, cache.ckpt_bytes() / 1048576.0);
     while (in.next(line)) {
         if (line == "QUIT") break;
         if (line.empty()) continue;
@@ -461,6 +468,9 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
         }
         int start = 0;
         if (fed > 0 && E.pos() == fed && common >= fed && fed < T0 && mm_prefix_same(res_mm, mm_req, mp, q.ids, fed, img_tok)) start = fed;   // the resident state is a prefix of this prompt
+        if (start > 0) cache.mark(start);
+        else start = cache.seek(tok, fed, res_mm, q.ids, [&](const ResidentMm& r, int cells) { return mm_prefix_same(r, mm_req, mp, q.ids, cells, img_tok); });
+        cache.keep_to(start);
         res_mm.set(mm_req, mp);
         if (start > 0 && bypass != res_bypass) start = 0;
         if (start == 0) {
@@ -489,11 +499,18 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
         int done = start;
         bool cancelled = false;
         int last_off = 0, last_n = 0;   // the last prefill chunk: the drafter's rows need it once the first token is known
+        const std::vector<int> stops = cache.on() ? prompt_stops(q.ids, start, cfg.im_start) : std::vector<int>();
+        const auto step = [&](int at) {   // tokens of the chunk that begins at `at`: up to the next checkpoint stop
+            int n = std::min(cfg.chunk, T0 - at);
+            for (int s : stops) if (s > at) n = std::min(n, s - at);
+            return n;
+        };
+        int marked = start;
         lg.clear();
         while (done < T0) {
-            const int n = std::min(cfg.chunk, T0 - done);
+            const int n = step(done);
             const bool last = done + n >= T0;
-            if (!last) E.hint_next(q.ids.data() + done + n, std::min(cfg.chunk, T0 - done - n));   // the engine gathers the next chunk's PLE rows while the GPU runs this one
+            if (!last) E.hint_next(q.ids.data() + done + n, step(done + n));   // the engine gathers the next chunk's PLE rows while the GPU runs this one
             if (mm_req) chunk_rows(E, mp, done, n, crow);   // the picture rows of this chunk replace the token embeddings
             if (!E.forward(q.ids.data() + done, n, last ? 1 : 0, (last && !dev_pick) ? &lg : nullptr, err, (last && dev_pick) ? &dev_tok : nullptr)) {
                 proto("ERR forward: %s", err.c_str());
@@ -515,6 +532,11 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
             }
             done += n;
             fed = done;
+            if (!stops.empty() && !last) {
+                // besides the stops, at chunks that end anyway: the last one in front of the last stop (the end of a long message was edited) and one every 16384 tokens
+                const bool at_stop = std::find(stops.begin(), stops.end(), done) != stops.end();
+                if (at_stop || done - marked >= 16384 || (T0 - start >= 2048 && done + step(done) == stops.back())) { cache.mark(done); marked = done; }
+            }
             const double ms = (now_s() - t0) * 1000.0;
             proto("PP %d %d %.0f %.1f", done, T0, ms, (done - start) / std::max(1e-9, ms / 1000.0));
             if (!last && in.stop.load()) { cancelled = true; break; }
@@ -652,6 +674,7 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
         if (std::string(finish) == "nonfinite") {
             tok.clear();
             fed = 0;
+            cache.keep_to(0);
             E.reset();
             if (spec) spec->reset();
             if (df2_dev) df2_dev->reset(E.stream());

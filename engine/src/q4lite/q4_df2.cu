@@ -834,6 +834,28 @@ void Q4Df2::reset() {
     P.hi = 0;
 }
 
+size_t Q4Df2::ring_bytes() const {
+    const Impl& P = *p_;
+    return sizeof(int) + kRing * sizeof(int) + static_cast<size_t>(P.L) * 2 * P.NKV * kRing * P.HD * sizeof(__nv_bfloat16);
+}
+
+bool Q4Df2::ring_copy(uint8_t* host, bool save, std::string& err) {
+    Impl& P = *p_;
+    if (save) std::memcpy(host, &P.hi, sizeof P.hi);
+    else std::memcpy(&P.hi, host, sizeof P.hi);
+    host += sizeof P.hi;
+    const auto copy = [&](void* dev, size_t b) {
+        const bool ok = ck(cudaMemcpyAsync(save ? static_cast<void*>(host) : dev, save ? dev : static_cast<void*>(host), b, save ? cudaMemcpyDeviceToHost : cudaMemcpyHostToDevice, P.s), "ring copy", err);
+        host += b;
+        return ok;
+    };
+    if (!copy(P.tag, kRing * sizeof(int))) return false;
+    const size_t b = static_cast<size_t>(P.NKV) * kRing * P.HD * sizeof(__nv_bfloat16);
+    for (int l = 0; l < P.L; ++l)
+        if (!copy(P.kr[l], b) || !copy(P.vr[l], b)) return false;
+    return ck(cudaStreamSynchronize(P.s), "ring copy", err);
+}
+
 bool Q4Df2::context(const float* taps_dev, int n, int pos0, std::string& err) {
     Impl& P = *p_;
     if (n <= 0) return true;

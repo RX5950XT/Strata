@@ -16,6 +16,7 @@
 #include "q4_vhead_r9700.hpp"
 
 #include "q4_glue.hpp"
+#include "q4_kv_elastic.hpp"
 #include "q4_mixers.hpp"
 #include "q4_loop.hpp"
 #include "q4_hc.hpp"
@@ -3195,6 +3196,61 @@ bool Q4Engine::spec_commit(int n_keep, std::string& err) {
     pos_ = I.spec_pos0 + n_keep;
     I.gdn_pos_dirty = true;   // the next graph decode re-syncs the mixers' host position counters
     return true;
+}
+
+size_t Q4Engine::ckpt_bytes() const {
+    if (!p_ || !p_->mix || !opt.kv_elastic || p_->nslots != 1) return 0;
+    const size_t mix = p_->mix->ckpt_bytes();
+    return mix ? mix + ple_hist_bytes() + sizeof p_->ple_ctx : 0;
+}
+
+size_t Q4Engine::ple_hist_bytes() const {
+    return p_->ple_hist ? sizeof(float) * static_cast<size_t>(m_->cfg.hcD()) * (m_->cfg.ple_conv_k - 1) * m_->cfg.ngram : 0;
+}
+
+bool Q4Engine::ckpt_save(uint8_t* host, std::string& err) {
+    Impl& I = *p_;
+    if (I.spec_open) { err = "ckpt_save: a speculative window is open"; return false; }
+    std::memcpy(host, I.ple_ctx, sizeof I.ple_ctx);
+    host += sizeof I.ple_ctx;
+    const size_t hb = ple_hist_bytes();
+    if (hb && !cu_ok(cudaMemcpyAsync(host, I.ple_hist, hb, cudaMemcpyDeviceToHost, I.s), "ckpt_save", err)) return false;
+    return I.mix->ckpt_copy(host + hb, true, pos_, I.s, err) && cu_ok(cudaStreamSynchronize(I.s), "ckpt_save", err);
+}
+
+bool Q4Engine::ckpt_restore(const uint8_t* host, int pos, std::string& err) {
+    Impl& I = *p_;
+    if (!cu_ok(cudaStreamSynchronize(I.s), "ckpt_restore", err)) return false;
+    I.pre_valid = false;
+    I.hint.clear();
+    if (I.spec_off_inited) I.spec_off.ple_cancel_batch(I.ple);
+    I.spec_open = false;
+    std::memcpy(I.ple_ctx, host, sizeof I.ple_ctx);
+    host += sizeof I.ple_ctx;
+    const size_t hb = ple_hist_bytes();
+    if (hb && !cu_ok(cudaMemcpyAsync(I.ple_hist, host, hb, cudaMemcpyHostToDevice, I.s), "ckpt_restore", err)) return false;
+    if (!I.mix->ckpt_copy(const_cast<uint8_t*>(host) + hb, false, pos, I.s, err)) return false;
+    pos_ = pos;
+    I.gdn_pos_dirty = true;   // the next graph decode re-syncs the mixers' host position counters
+    return cu_ok(cudaStreamSynchronize(I.s), "ckpt_restore", err);
+}
+
+size_t Q4Engine::kv_bytes(int cells) const {
+    size_t n = 0;
+    for (int i = 0; i < opt.kv_elastic->pools(); ++i) n += opt.kv_elastic->prefix_bytes(i, cells);
+    return n;
+}
+
+bool Q4Engine::kv_copy(uint8_t* host, int block_cells, int cells, bool save, std::string& err) {
+    Impl& I = *p_;
+    const KvElastic& kv = *opt.kv_elastic;
+    if (cells > block_cells || !I.mix->ensure_ctx(cells, err)) return false;
+    for (int i = 0; i < kv.pools(); ++i) {
+        const size_t b = kv.prefix_bytes(i, cells);
+        if (!cu_ok(cudaMemcpyAsync(save ? host : kv.pool(i), save ? kv.pool(i) : host, b, save ? cudaMemcpyDeviceToHost : cudaMemcpyHostToDevice, I.s), "kv_copy", err)) return false;
+        host += kv.prefix_bytes(i, block_cells);
+    }
+    return cu_ok(cudaStreamSynchronize(I.s), "kv_copy", err);
 }
 
 int env_int(const char* name, int dflt) {

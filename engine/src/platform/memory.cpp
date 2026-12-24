@@ -169,6 +169,13 @@ uint64_t total_physical_memory() {
     return GlobalMemoryStatusEx(&ms) ? (uint64_t) ms.ullTotalPhys : 0;
 }
 
+uint64_t available_physical_memory() {
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof ms;
+    // the commit limit refuses an allocation while physical RAM is still free
+    return GlobalMemoryStatusEx(&ms) ? (uint64_t) std::min(ms.ullAvailPhys, ms.ullAvailPageFile) : 0;
+}
+
 bool read_ahead_enabled() { return false; }
 void advise_willneed(const void*, uint64_t) {}
 void advise_willneed(int, uint64_t, uint64_t) {}
@@ -210,6 +217,22 @@ bool gpu_shared_memory_budget(const void*, uint64_t& budget, uint64_t& usage, st
 uint64_t total_physical_memory() {
     const long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGE_SIZE);
     return pages > 0 && page > 0 ? (uint64_t) pages * (uint64_t) page : 0;
+}
+
+uint64_t available_physical_memory() {
+#if defined(__linux__)
+    uint64_t r = 0;
+    if (FILE* f = std::fopen("/proc/meminfo", "r")) {
+        char line[256];
+        unsigned long long kb = 0;
+        while (std::fgets(line, sizeof line, f))
+            if (std::sscanf(line, "MemAvailable: %llu kB", &kb) == 1) { r = kb * 1024ull; break; }
+        std::fclose(f);
+    }
+    return r;
+#else
+    return 0;
+#endif
 }
 
 namespace {

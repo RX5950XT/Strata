@@ -43,6 +43,8 @@ bool gpu_shared_memory_budget(const void* luid, uint64_t& budget, uint64_t& usag
 
 /// The machine's physical RAM in bytes (0 when unknown).
 uint64_t total_physical_memory();
+/// The RAM a new allocation can take now without paging, in bytes (0 when unknown).
+uint64_t available_physical_memory();
 
 /// #357/#577: whether the OS file cache could keep the `read_bytes` the expert files are read for, beside
 /// `arena_bytes` of RAM held by the engine's own copy of the experts and `margin` for everything else, with `avail`

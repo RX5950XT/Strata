@@ -30,6 +30,8 @@ public:
     void set_source(ChunkPool* src) { src_ = src; }
 
     uint8_t* pool(int i) const;
+    int pools() const;
+    uint64_t prefix_bytes(int i, int64_t cells) const;   // bytes of pool i that hold positions 0 .. cells - 1 (whole 4-cell pages)
     int64_t cells_mapped() const;                 // cells every pool can hold now (the smallest)
     // every pool holds at least `cells` cells (maps chunks); false: no chunk left anywhere
     bool ensure(int64_t cells, std::string& err);
