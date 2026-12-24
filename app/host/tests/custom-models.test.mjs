@@ -223,6 +223,7 @@ test('#8588: a custom Qwen4 (or Ling) build is listed under its own model, not u
   const { customGroupOf } = await bundle('./src/lib/custom-models');
   assert.equal(customGroupOf('qwen4-35b-a3b'), 'qwen4-35b-a3b');
   assert.equal(customGroupOf('ling-3.2-air'), 'ling-3.2-air');
+  assert.equal(customGroupOf('glimmer'), 'glimmer', 'a custom Muse-Glimmer build is listed under its own family');
   assert.equal(customGroupOf('qwen36'), 'qwen3.6', 'Qwen3.6 keeps its group');
   const q4 = { family: 'qwen4-35b-a3b', title: 'Qwen4-35B-A3B', about: '', experimental: false, images: true, sizes: [size('qwen4-35b-a3b-balanced', 'Balanced', 23)] };
   const groups = nativeCatalogModels([...families(), q4], [official('qwen4-35b-a3b-balanced'), row('qwen4-35b-a3b-custom-mine', 'qwen4-35b-a3b', 'Balanced')]);

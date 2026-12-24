@@ -482,14 +482,14 @@ function Qwen4Plan({ selectedModel, q4, loop, onLoop, loopOffered, pleOptions, p
 type Preset = NonNullable<NonNullable<NonNullable<NativeState>['installed']>['models'][number]['preset']>;
 function PresetSummary({ preset, gpus }: { preset: Preset; gpus: { index: number; uuid?: string; name: string; vram_gb: number }[] }) {
     const ctx = preset.context ? (preset.context >= 1048576 ? `${Math.round(preset.context / 1048576)}M` : `${Math.round(preset.context / 1024)}K`) : '—';
-    const role = (uuid?: string) => uuid === preset.mainGpu ? 'Main' : uuid === preset.helperGpu ? 'Helper' : 'Not used';
-    const cards = gpus.length > 1 && preset.mainGpu ? gpus : [];
+    const role = (g: { index: number; uuid?: string }) => [g.uuid, g.index].includes(preset.mainGpu) ? 'Main' : preset.helperGpu !== undefined && [g.uuid, g.index].includes(preset.helperGpu) ? 'Helper' : 'Not used';
+    const cards = gpus.length > 1 && preset.mainGpu !== undefined ? gpus : [];
     return <div className="native-preset">
         <div className="native-choice__row">
             <div className="native-choice__col"><span className="native-choice__label">{tr("Conversation context")}</span><span className="native-preset__value">{ctx}</span></div>
             <div className="native-choice__col"><span className="native-choice__label">{tr("Drafting")}</span><span className="native-preset__value">{preset.drafter ?? tr("Off")}</span></div>
             <div className="native-choice__col"><span className="native-choice__label">{tr("Image reading")}</span><span className="native-preset__value">{tr(preset.vision ? "On" : "Off")}</span></div>
         </div>
-        {cards.length ? <div className="native-choice__col native-preset__cards"><span className="native-choice__label">{tr("Graphics cards")}</span>{cards.map(g => <span key={g.index} className="native-preset__value">{g.name.replace(/^NVIDIA GeForce /, '')} · {tr(role(g.uuid))}</span>)}</div> : null}
+        {cards.length ? <div className="native-choice__col native-preset__cards"><span className="native-choice__label">{tr("Graphics cards")}</span>{cards.map(g => <span key={g.index} className="native-preset__value">{g.name.replace(/^NVIDIA GeForce /, '')} · {tr(role(g))}</span>)}</div> : null}
     </div>;
 }
