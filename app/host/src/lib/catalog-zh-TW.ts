@@ -1,4 +1,4 @@
-/* All the interface strings of one language (zh-TW, made from zh with OpenCC s2twp): the base file and the 15 add-on files, merged in the order the app has always used (a later file wins).
+/* All the interface strings of one language (zh-TW, first made from zh with OpenCC s2twp, then corrected by hand to the words used in Taiwan: do not generate it again): the base file and the 15 add-on files, merged in the order the app has always used (a later file wins).
  Loaded the first time the language is used (see loadCatalog in i18n.ts); English stays in the main file because the English text is the key. */
 import base from '../locales/zh-TW.json';
 import tune from '../locales/tune-zh-TW.json';

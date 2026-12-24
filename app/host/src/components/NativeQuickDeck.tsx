@@ -10,9 +10,9 @@ type InstalledModel = NonNullable<NativeState['installed']>['models'][number];
 
 function formatContext(tokens?: number): string {
   if (!tokens || tokens <= 0) return '';
-  if (tokens >= 1048576 && tokens % 1048576 === 0) return `${tokens / 1048576}M ctx`;
-  if (tokens >= 1024) return `${Math.round(tokens / 1024)}K ctx`;
-  return `${tokens} ctx`;
+  if (tokens >= 1048576 && tokens % 1048576 === 0) return `${tokens / 1048576}M`;
+  if (tokens >= 1024) return `${Math.round(tokens / 1024)}K`;
+  return `${tokens}`;
 }
 
 export function NativeQuickDeck({
@@ -129,7 +129,7 @@ export function NativeQuickDeck({
           const isSelected = selectedId === m.model;
           const title = m.display_name || m.model_name || m.model;
           const meta = [
-            formatContext(m.context),
+            m.context ? `${tr('Context')} ${formatContext(m.context)}` : '',
             m.diskGb ? sizeGb(m.diskGb) : '',
             inst?.gpus?.length ? inst.gpus.map(g => `GPU ${g + 1}`).join(' + ') : '',
           ].filter(Boolean).join(' · ');
