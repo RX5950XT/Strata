@@ -92665,9 +92665,9 @@
    "since": "v0.2.41",
    "last_commit": "4cca982454",
    "last_date": "2026-12-23",
-   "status": "",
+   "status": "rollback",
    "owner": "",
-   "note": "",
+   "note": "Default ON: the GPU cache fills from the RAM complement's own read pass at start; 0 restores the separate fill. [engine/src/program/generate.cpp:13020]",
    "retire_after": "",
    "retired_in": ""
   },
